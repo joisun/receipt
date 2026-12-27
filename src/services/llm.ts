@@ -4,8 +4,13 @@ import { getCurrentTimeStr, getTodayDateStr } from '../utils/format';
 
 export interface ParseResult {
   drafts: ParsedBillDraft[];
+  rawText: string;
   latencyMs: number;
   model: string;
+}
+
+export function supportsDirectAudioInput(provider: ModelProvider): boolean {
+  return provider.baseUrl.toLowerCase().includes('generativelanguage.googleapis.com');
 }
 
 export interface ConnectionTestResult {
@@ -323,8 +328,118 @@ export async function parseBillTextWithLlm(
 
   return {
     drafts,
+    rawText: cleaned,
     latencyMs,
     model: provider.model.trim(),
+  };
+}
+
+export async function parseBillAudioWithGemini(
+  audio: { base64: string; mimeType: string },
+  provider: ModelProvider,
+): Promise<ParseResult> {
+  const apiKey = provider.apiKey.trim();
+  const model = provider.model.trim();
+  if (!apiKey) {
+    throw new Error('请先在「设置」填写 Gemini API Key');
+  }
+  if (!model) {
+    throw new Error('请先选择或填写 Gemini 模型 ID');
+  }
+
+  const now = new Date();
+  const today = getTodayDateStr(now);
+  const currentTime = getCurrentTimeStr(now);
+  const prompt = [
+    buildSystemPrompt(now),
+    '请直接听这段语音，先一字不差地转写用户说的话放到顶层字段 rawText，再把收支记录放到 items 数组。',
+    `严格输出 JSON：{"rawText":"用户原话转写","items":[{"type":"expense"|"income","amount":25,"category":"food","note":"午饭","date":"${today}","time":"${currentTime}"}]}`,
+  ].join('\n');
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const startedAt = performance.now();
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              {
+                inline_data: {
+                  mime_type: audio.mimeType,
+                  data: audio.base64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+        },
+      }),
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    throw new Error(`语音上传失败（请检查网络）：${rawMsg}`);
+  }
+
+  const latencyMs = Math.round(performance.now() - startedAt);
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const errJson = (await response.json()) as { error?: { message?: string } };
+      detail = errJson.error?.message ?? '';
+    } catch {
+      detail = (await response.text()).slice(0, 140);
+    }
+    throw new Error(`Gemini 语音解析失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
+  }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!content) {
+    throw new Error('未识别到有效语音内容，请重试');
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(extractJsonText(content));
+  } catch {
+    throw new Error('语音解析结果格式异常，请重试');
+  }
+
+  const rawTextCandidate =
+    parsedJson &&
+    typeof parsedJson === 'object' &&
+    typeof (parsedJson as { rawText?: unknown }).rawText === 'string'
+      ? (parsedJson as { rawText: string }).rawText.trim()
+      : '';
+  const rawText = rawTextCandidate || '语音记账';
+  const drafts = normalizeDrafts(parsedJson, rawText, now);
+  if (drafts.length === 0) {
+    throw new Error(
+      rawTextCandidate
+        ? `听到「${rawTextCandidate}」，但未识别到有效金额`
+        : '未听清消费金额，请靠近麦克风重试',
+    );
+  }
+
+  return {
+    drafts,
+    rawText,
+    latencyMs,
+    model,
   };
 }
 

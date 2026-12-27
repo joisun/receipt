@@ -1,31 +1,63 @@
 import { ArrowUp, Loader2, Mic, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { createSpeechSession, isSpeechRecognitionSupported } from '../services/speech';
+import {
+  isAudioRecorderSupported,
+  startAudioRecording,
+  type AudioRecorderHandle,
+  type RecordedAudio,
+} from '../services/recorder';
+import {
+  createSpeechSession,
+  isIosSafariDevice,
+  isSpeechRecognitionSupported,
+} from '../services/speech';
 
 interface VoiceComposerProps {
   isSubmitting: boolean;
+  preferDirectAudio: boolean;
   onSubmitText: (text: string) => Promise<void>;
+  onSubmitAudio: (audio: RecordedAudio) => Promise<void>;
   onNotify: (kind: 'success' | 'error', text: string) => void;
 }
 
 export function VoiceComposer({
   isSubmitting,
+  preferDirectAudio,
   onSubmitText,
+  onSubmitAudio,
   onNotify,
 }: VoiceComposerProps) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
+  const [finishingSpeech, setFinishingSpeech] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+
   const speechRef = useRef<{ start: () => void; stop: () => void } | null>(null);
+  const recorderRef = useRef<AudioRecorderHandle | null>(null);
+  const timerRef = useRef<number | null>(null);
   const latestTranscriptRef = useRef('');
   const autoSubmittedRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
   const speechSupported = isSpeechRecognitionSupported();
+  const audioRecorderSupported = isAudioRecorderSupported();
+  const useDirectAudio = preferDirectAudio && audioRecorderSupported;
 
   useEffect(() => {
     return () => {
       speechRef.current?.stop();
+      recorderRef.current?.cancel();
+      if (timerRef.current) window.clearInterval(timerRef.current);
     };
   }, []);
+
+  function stopTimer() {
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setRecordSeconds(0);
+  }
 
   async function submitValue(raw: string) {
     const trimmed = raw.trim();
@@ -35,12 +67,38 @@ export function VoiceComposer({
     await onSubmitText(trimmed);
   }
 
-  function handleMicToggle() {
-    if (isSubmitting) return;
-
-    if (listening) {
-      speechRef.current?.stop();
+  async function handleDirectAudioToggle() {
+    if (listening && recorderRef.current) {
+      const handle = recorderRef.current;
+      recorderRef.current = null;
       setListening(false);
+      stopTimer();
+      try {
+        const audio = await handle.stop();
+        await onSubmitAudio(audio);
+      } catch (err) {
+        onNotify('error', err instanceof Error ? err.message : '录音失败，请重试');
+      }
+      return;
+    }
+
+    try {
+      const handle = await startAudioRecording();
+      recorderRef.current = handle;
+      setListening(true);
+      setRecordSeconds(0);
+      timerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : '无法启动录音');
+    }
+  }
+
+  function handleSpeechToggle() {
+    if (listening) {
+      setFinishingSpeech(true);
+      speechRef.current?.stop();
       return;
     }
 
@@ -52,6 +110,7 @@ export function VoiceComposer({
 
     latestTranscriptRef.current = '';
     autoSubmittedRef.current = false;
+    setFinishingSpeech(false);
 
     const session = createSpeechSession({
       onTranscript: (transcript, isFinal) => {
@@ -60,19 +119,31 @@ export function VoiceComposer({
         if (isFinal && transcript.trim() && !autoSubmittedRef.current) {
           autoSubmittedRef.current = true;
           setListening(false);
+          setFinishingSpeech(false);
           void submitValue(transcript);
         }
       },
       onError: (msg) => {
         setListening(false);
+        setFinishingSpeech(false);
         onNotify('error', msg);
       },
-      onEnd: () => {
+      onEnd: (hadError) => {
         setListening(false);
+        setFinishingSpeech(false);
         const pending = latestTranscriptRef.current.trim();
         if (pending && !autoSubmittedRef.current) {
           autoSubmittedRef.current = true;
           void submitValue(pending);
+          return;
+        }
+        if (!pending && !hadError && !autoSubmittedRef.current) {
+          onNotify(
+            'error',
+            isIosSafariDevice()
+              ? 'Safari 未返回文字：请在设置切换 Gemini 用录音直传，或开启 iPhone 听写 / 用键盘麦克风'
+              : '未识别到语音内容，请靠近麦克风重试',
+          );
         }
       },
     });
@@ -88,17 +159,34 @@ export function VoiceComposer({
     }
   }
 
+  function handleMicClick() {
+    if (isSubmitting) return;
+    if (useDirectAudio) {
+      void handleDirectAudioToggle();
+    } else {
+      handleSpeechToggle();
+    }
+  }
+
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (listening) {
-      autoSubmittedRef.current = true;
-      speechRef.current?.stop();
+      if (recorderRef.current) {
+        recorderRef.current.cancel();
+        recorderRef.current = null;
+        stopTimer();
+      } else {
+        autoSubmittedRef.current = true;
+        speechRef.current?.stop();
+      }
       setListening(false);
+      setFinishingSpeech(false);
     }
     void submitValue(text);
   }
 
   const hasText = text.trim().length > 0;
+  const formattedSec = `00:${String(recordSeconds).padStart(2, '0')}`;
 
   return (
     <div
@@ -116,13 +204,17 @@ export function VoiceComposer({
                 <span className="animate-voice-bar-4 h-3.5 w-[2.5px] rounded-full bg-white/60" />
               </span>
               <span className="truncate text-[13px] font-medium">
-                {text || '正在聆听，说完自动入账…'}
+                {useDirectAudio
+                  ? `录音中 ${formattedSec} · 说完点完成`
+                  : finishingSpeech
+                    ? '正在结束识别…'
+                    : text || '正在聆听，说完点完成…'}
               </span>
             </div>
             <button
               type="button"
-              onClick={handleMicToggle}
-              className="ml-2 shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/25"
+              onClick={handleMicClick}
+              className="ml-2 shrink-0 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-white hover:bg-white/25"
             >
               完成
             </button>
@@ -148,7 +240,7 @@ export function VoiceComposer({
 
           <button
             type="button"
-            onClick={handleMicToggle}
+            onClick={handleMicClick}
             disabled={isSubmitting}
             aria-label={listening ? '停止录音' : '开始语音记账'}
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all active:scale-95 ${

@@ -17,7 +17,12 @@ import {
   seedDemoRecords,
   updateBillRecord,
 } from './db';
-import { parseBillTextWithLlm } from './services/llm';
+import {
+  parseBillAudioWithGemini,
+  parseBillTextWithLlm,
+  supportsDirectAudioInput,
+} from './services/llm';
+import type { RecordedAudio } from './services/recorder';
 import {
   getActiveProvider,
   loadLlmSettings,
@@ -59,6 +64,10 @@ export default function App() {
   const activeProvider = useMemo(() => getActiveProvider(settings), [settings]);
   const isModelReady = Boolean(
     activeProvider.baseUrl.trim() && activeProvider.apiKey.trim() && activeProvider.model.trim(),
+  );
+  const preferDirectAudio = useMemo(
+    () => isModelReady && supportsDirectAudioInput(activeProvider),
+    [activeProvider, isModelReady],
   );
 
   const currentMonthStats = useMemo(() => {
@@ -110,6 +119,47 @@ export default function App() {
       }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : '解析失败，请重试');
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleAudioSubmit(audio: RecordedAudio) {
+    if (!isModelReady) {
+      notify('error', '请先在「设置」完成模型接口配置');
+      setActiveTab('settings');
+      return;
+    }
+
+    const pendingItem: PendingEntry = {
+      id: `pending_${Date.now()}`,
+      rawText: `语音 (${(audio.durationMs / 1000).toFixed(1)}s)`,
+      startedAt: Date.now(),
+    };
+    setPending(pendingItem);
+
+    try {
+      const { drafts, rawText, latencyMs, model } = await parseBillAudioWithGemini(
+        audio,
+        activeProvider,
+      );
+      const saved = await addRecordsFromDrafts(drafts, rawText, {
+        modelUsed: model,
+        parseMs: latencyMs,
+      });
+
+      if (saved.length === 1) {
+        const rec = saved[0];
+        const sign = rec.type === 'income' ? '+' : '-';
+        notify(
+          'success',
+          `已记账 · ${CATEGORY_MAP[rec.category].label} ${sign}¥${formatMoney(rec.amount)} (${(latencyMs / 1000).toFixed(1)}s)`,
+        );
+      } else {
+        notify('success', `已记入 ${saved.length} 笔账单 (${(latencyMs / 1000).toFixed(1)}s)`);
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : '语音解析失败，请重试');
     } finally {
       setPending(null);
     }
@@ -225,7 +275,9 @@ export default function App() {
       {activeTab === 'record' && (
         <VoiceComposer
           isSubmitting={pending !== null}
+          preferDirectAudio={preferDirectAudio}
           onSubmitText={handleVoiceSubmit}
+          onSubmitAudio={handleAudioSubmit}
           onNotify={notify}
         />
       )}
