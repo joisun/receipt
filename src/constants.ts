@@ -254,17 +254,17 @@ export const DEFAULT_LLM_SETTINGS: LlmSettings = {
   providers: {
     xfyun: {
       baseUrl: PROVIDER_PRESETS.xfyun.defaultBaseUrl,
-      apiKey: '',
+      apiKey: import.meta.env.VITE_XFYUN_API_KEY ?? '',
       model: PROVIDER_PRESETS.xfyun.defaultModel,
     },
     gemini: {
       baseUrl: PROVIDER_PRESETS.gemini.defaultBaseUrl,
-      apiKey: '',
+      apiKey: import.meta.env.VITE_GEMINI_API_KEY ?? '',
       model: PROVIDER_PRESETS.gemini.defaultModel,
     },
     bailian: {
       baseUrl: PROVIDER_PRESETS.bailian.defaultBaseUrl,
-      apiKey: '',
+      apiKey: import.meta.env.VITE_BAILIAN_API_KEY ?? '',
       model: PROVIDER_PRESETS.bailian.defaultModel,
     },
     custom: {

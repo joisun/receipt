@@ -50,7 +50,8 @@ export default defineConfig({
   ],
   server: {
     host: true,
-    port: 5173,
+    port: 5188,
+    strictPort: true,
     proxy: {
       '/proxy/xfyun': {
         target: 'https://maas-api.cn-huabei-1.xf-yun.com',
