@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #F6F7F9;
+    --bg-surface: #FFFFFF;
+    --ink-primary: #0F172A;
+    --ink-secondary: #64748B;
+    --ink-muted: #94A3B8;
+    --brand: #1677FF;
+    --brand-hover: #0958D9;
+    --income: #059669;
+    --danger: #EF4444;
+  }
+
+  html,
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue",
+      sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overscroll-behavior-y: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes voiceWave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-bar-1 {
+  animation: voiceWave 0.72s ease-in-out infinite;
+}
+.animate-voice-bar-2 {
+  animation: voiceWave 0.72s ease-in-out 0.14s infinite;
+}
+.animate-voice-bar-3 {
+  animation: voiceWave 0.72s ease-in-out 0.28s infinite;
+}
+.animate-voice-bar-4 {
+  animation: voiceWave 0.72s ease-in-out 0.42s infinite;
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}

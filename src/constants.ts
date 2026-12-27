@@ -1,0 +1,283 @@
+import type {
+  CategoryId,
+  CategoryMeta,
+  LlmSettings,
+  ProviderId,
+  ProviderPreset,
+} from './types';
+
+export const EXPENSE_CATEGORIES: CategoryMeta[] = [
+  {
+    id: 'food',
+    label: '餐饮',
+    type: 'expense',
+    color: '#1677FF',
+    softBg: '#EFF6FF',
+    icon: 'utensils',
+  },
+  {
+    id: 'transport',
+    label: '交通',
+    type: 'expense',
+    color: '#0EA5E9',
+    softBg: '#F0F9FF',
+    icon: 'car',
+  },
+  {
+    id: 'shopping',
+    label: '购物',
+    type: 'expense',
+    color: '#F97316',
+    softBg: '#FFF7ED',
+    icon: 'shopping-bag',
+  },
+  {
+    id: 'housing',
+    label: '居住',
+    type: 'expense',
+    color: '#6366F1',
+    softBg: '#EEF2FF',
+    icon: 'home',
+  },
+  {
+    id: 'entertainment',
+    label: '娱乐',
+    type: 'expense',
+    color: '#EC4899',
+    softBg: '#FDF2F8',
+    icon: 'gamepad',
+  },
+  {
+    id: 'health',
+    label: '医疗',
+    type: 'expense',
+    color: '#EF4444',
+    softBg: '#FEF2F2',
+    icon: 'heart-pulse',
+  },
+  {
+    id: 'education',
+    label: '学习',
+    type: 'expense',
+    color: '#14B8A6',
+    softBg: '#F0FDFA',
+    icon: 'book-open',
+  },
+  {
+    id: 'other_expense',
+    label: '其他',
+    type: 'expense',
+    color: '#64748B',
+    softBg: '#F1F5F9',
+    icon: 'ellipsis',
+  },
+];
+
+export const INCOME_CATEGORIES: CategoryMeta[] = [
+  {
+    id: 'salary',
+    label: '工资',
+    type: 'income',
+    color: '#059669',
+    softBg: '#ECFDF5',
+    icon: 'briefcase',
+  },
+  {
+    id: 'bonus',
+    label: '奖金',
+    type: 'income',
+    color: '#10B981',
+    softBg: '#ECFDF5',
+    icon: 'award',
+  },
+  {
+    id: 'investment',
+    label: '理财',
+    type: 'income',
+    color: '#0284C7',
+    softBg: '#F0F9FF',
+    icon: 'trending-up',
+  },
+  {
+    id: 'parttime',
+    label: '兼职',
+    type: 'income',
+    color: '#D97706',
+    softBg: '#FFFBEB',
+    icon: 'sparkles',
+  },
+  {
+    id: 'refund',
+    label: '退款',
+    type: 'income',
+    color: '#6366F1',
+    softBg: '#EEF2FF',
+    icon: 'rotate-ccw',
+  },
+  {
+    id: 'other_income',
+    label: '其他',
+    type: 'income',
+    color: '#64748B',
+    softBg: '#F1F5F9',
+    icon: 'wallet',
+  },
+];
+
+export const ALL_CATEGORIES: CategoryMeta[] = [
+  ...EXPENSE_CATEGORIES,
+  ...INCOME_CATEGORIES,
+];
+
+export const CATEGORY_MAP: Record<CategoryId, CategoryMeta> = ALL_CATEGORIES.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<CategoryId, CategoryMeta>,
+);
+
+export const CATEGORY_LABEL_TO_ID: Record<string, CategoryId> = {
+  餐饮: 'food',
+  吃饭: 'food',
+  美食: 'food',
+  外卖: 'food',
+  咖啡: 'food',
+  奶茶: 'food',
+  交通: 'transport',
+  出行: 'transport',
+  打车: 'transport',
+  地铁: 'transport',
+  公交: 'transport',
+  加油: 'transport',
+  购物: 'shopping',
+  日用: 'shopping',
+  服饰: 'shopping',
+  数码: 'shopping',
+  超市: 'shopping',
+  居住: 'housing',
+  房租: 'housing',
+  水电: 'housing',
+  物业: 'housing',
+  通讯: 'housing',
+  娱乐: 'entertainment',
+  电影: 'entertainment',
+  游戏: 'entertainment',
+  旅游: 'entertainment',
+  医疗: 'health',
+  健康: 'health',
+  看病: 'health',
+  买药: 'health',
+  学习: 'education',
+  教育: 'education',
+  书籍: 'education',
+  课程: 'education',
+  其他支出: 'other_expense',
+  工资: 'salary',
+  薪资: 'salary',
+  奖金: 'bonus',
+  红包: 'bonus',
+  理财: 'investment',
+  分红: 'investment',
+  兼职: 'parttime',
+  副业: 'parttime',
+  退款: 'refund',
+  报销: 'refund',
+  其他收入: 'other_income',
+};
+
+export const PROVIDER_PRESETS: Record<ProviderId, ProviderPreset> = {
+  xfyun: {
+    id: 'xfyun',
+    name: '讯飞星辰 MaaS',
+    shortName: '讯飞星辰',
+    badge: '国内极速',
+    defaultBaseUrl: '/proxy/xfyun/v2',
+    altBaseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2',
+    defaultModel: 'spark-x2.6-1.7b',
+    suggestedModels: ['spark-x2.6-1.7b'],
+    disableThinking: true,
+    useJsonResponseFormat: false,
+    consoleUrl: 'https://maas.xfyun.cn/modelSquare',
+    keyPlaceholder: 'ak-...',
+  },
+  gemini: {
+    id: 'gemini',
+    name: 'Google Gemini',
+    shortName: 'Gemini',
+    badge: '极速轻量',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-2.5-flash-lite',
+    suggestedModels: [
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+    ],
+    disableThinking: false,
+    useJsonResponseFormat: true,
+    consoleUrl: 'https://aistudio.google.com/app/api-keys',
+    keyPlaceholder: 'AIza... 或 AQ....',
+  },
+  bailian: {
+    id: 'bailian',
+    name: '阿里云百炼',
+    shortName: '阿里百炼',
+    badge: '国内直连',
+    defaultBaseUrl: 'https://ws-czbxayaj5j0b45lk.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+    altBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-turbo',
+    suggestedModels: ['qwen-turbo', 'qwen-flash', 'qwen-plus'],
+    disableThinking: true,
+    useJsonResponseFormat: false,
+    consoleUrl: 'https://bailian.console.aliyun.com/',
+    keyPlaceholder: 'sk-...',
+  },
+  custom: {
+    id: 'custom',
+    name: '自定义 OpenAI 兼容',
+    shortName: '自定义',
+    badge: 'OpenAI 协议',
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+    suggestedModels: ['deepseek-chat', 'gpt-4o-mini'],
+    disableThinking: false,
+    useJsonResponseFormat: false,
+    keyPlaceholder: 'sk-...',
+  },
+};
+
+export const PROVIDER_ORDER: ProviderId[] = ['xfyun', 'gemini', 'bailian', 'custom'];
+
+export const DEFAULT_LLM_SETTINGS: LlmSettings = {
+  activeProvider: 'xfyun',
+  providers: {
+    xfyun: {
+      baseUrl: PROVIDER_PRESETS.xfyun.defaultBaseUrl,
+      apiKey: '',
+      model: PROVIDER_PRESETS.xfyun.defaultModel,
+    },
+    gemini: {
+      baseUrl: PROVIDER_PRESETS.gemini.defaultBaseUrl,
+      apiKey: '',
+      model: PROVIDER_PRESETS.gemini.defaultModel,
+    },
+    bailian: {
+      baseUrl: PROVIDER_PRESETS.bailian.defaultBaseUrl,
+      apiKey: '',
+      model: PROVIDER_PRESETS.bailian.defaultModel,
+    },
+    custom: {
+      baseUrl: PROVIDER_PRESETS.custom.defaultBaseUrl,
+      apiKey: '',
+      model: PROVIDER_PRESETS.custom.defaultModel,
+    },
+  },
+};
+
+export const QUICK_EXAMPLES: string[] = [
+  '今天吃饭花费 25 元',
+  '打车去高铁站 48 块，买了杯咖啡 22',
+  '昨天超市买日用品 136.5 元',
+  '发本月工资 15800 元',
+];
