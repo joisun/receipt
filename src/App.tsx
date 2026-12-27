@@ -9,7 +9,7 @@ import { RecordList } from './components/RecordList';
 import { SettingsView } from './components/SettingsView';
 import { Toast, type ToastState } from './components/Toast';
 import { VoiceComposer } from './components/VoiceComposer';
-import { CATEGORY_MAP, PROVIDER_PRESETS } from './constants';
+import { CATEGORY_MAP } from './constants';
 import {
   addRecordsFromDrafts,
   db,
@@ -19,7 +19,7 @@ import {
 } from './db';
 import { parseBillTextWithLlm } from './services/llm';
 import {
-  getActiveProviderConfig,
+  getActiveProvider,
   loadLlmSettings,
   requestPersistentStorage,
   saveLlmSettings,
@@ -56,9 +56,10 @@ export default function App() {
     saveLlmSettings(next);
   }
 
-  const activeConfig = useMemo(() => getActiveProviderConfig(settings), [settings]);
-  const activePreset = PROVIDER_PRESETS[activeConfig.providerId];
-  const hasApiKey = activeConfig.apiKey.length > 0;
+  const activeProvider = useMemo(() => getActiveProvider(settings), [settings]);
+  const isModelReady = Boolean(
+    activeProvider.baseUrl.trim() && activeProvider.apiKey.trim() && activeProvider.model.trim(),
+  );
 
   const currentMonthStats = useMemo(() => {
     const mk = getCurrentMonthKey();
@@ -77,8 +78,8 @@ export default function App() {
   }, [records]);
 
   async function handleVoiceSubmit(rawText: string) {
-    if (!hasApiKey) {
-      notify('error', '请先在「设置」填入 AI 模型 API Key');
+    if (!isModelReady) {
+      notify('error', '请先在「设置」完成模型接口配置');
       setActiveTab('settings');
       return;
     }
@@ -91,15 +92,7 @@ export default function App() {
     setPending(pendingItem);
 
     try {
-      const { drafts, latencyMs, model } = await parseBillTextWithLlm(
-        rawText,
-        activeConfig.providerId,
-        {
-          baseUrl: activeConfig.baseUrl,
-          apiKey: activeConfig.apiKey,
-          model: activeConfig.model,
-        },
-      );
+      const { drafts, latencyMs, model } = await parseBillTextWithLlm(rawText, activeProvider);
       const saved = await addRecordsFromDrafts(drafts, rawText, {
         modelUsed: model,
         parseMs: latencyMs,
@@ -113,10 +106,10 @@ export default function App() {
           `已记账 · ${CATEGORY_MAP[rec.category].label} ${sign}¥${formatMoney(rec.amount)} (${(latencyMs / 1000).toFixed(1)}s)`,
         );
       } else {
-        notify('success', `已拆解记入 ${saved.length} 笔账单 (${(latencyMs / 1000).toFixed(1)}s)`);
+        notify('success', `已记入 ${saved.length} 笔账单 (${(latencyMs / 1000).toFixed(1)}s)`);
       }
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'AI 解析失败，请重试');
+      notify('error', err instanceof Error ? err.message : '解析失败，请重试');
     } finally {
       setPending(null);
     }
@@ -141,66 +134,67 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#F6F7F9]">
+    <div className="min-h-dvh bg-[#F7F7F8]">
       <Toast toast={toast} />
 
       <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col px-4">
         {/* Top Compact Header */}
-        <header className="sticky top-0 z-10 -mx-4 flex items-center justify-between bg-[#F6F7F9]/90 px-4 py-3.5 backdrop-blur-lg">
+        <header className="sticky top-0 z-10 -mx-4 flex items-center justify-between bg-[#F7F7F8]/90 px-4 py-3.5 backdrop-blur-lg">
           <div className="flex items-center gap-2.5">
-            <BrandLogo size={28} />
-            <h1 className="text-[17px] font-bold tracking-tight text-slate-900">轻记</h1>
+            <BrandLogo size={26} />
+            <h1 className="text-[16px] font-semibold tracking-tight text-zinc-900">轻记</h1>
           </div>
 
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-900/[0.06] bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/80 bg-white px-3 py-1 text-[12px] font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:text-zinc-900"
           >
             <span
-              className={`h-2 w-2 rounded-full ${hasApiKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              className={`h-1.5 w-1.5 rounded-full ${isModelReady ? 'bg-emerald-600' : 'bg-amber-500'}`}
             />
-            <span>{hasApiKey ? activePreset.shortName : '配置模型'}</span>
+            <span className="max-w-[100px] truncate">
+              {isModelReady ? activeProvider.name : '配置模型'}
+            </span>
           </button>
         </header>
 
-        <main className={activeTab === 'record' ? 'flex-1 pb-[148px]' : 'flex-1 pb-[82px]'}>
+        <main className={activeTab === 'record' ? 'flex-1 pb-[146px]' : 'flex-1 pb-[80px]'}>
           {activeTab === 'record' && (
-            <div className="space-y-3.5">
+            <div className="space-y-3">
               {/* Monthly Glance Strip */}
               <button
                 type="button"
                 onClick={() => setActiveTab('analytics')}
-                className="flex w-full items-center justify-between rounded-[22px] border border-slate-900/[0.06] bg-white px-4 py-3.5 text-left transition-colors hover:bg-slate-50/70"
+                className="flex w-full items-center justify-between rounded-2xl border border-zinc-200/80 bg-white px-4 py-3.5 text-left transition-colors hover:bg-zinc-50/70"
               >
-                <div className="flex items-baseline gap-4">
+                <div className="flex items-start gap-5">
                   <div>
-                    <p className="text-[11px] font-medium text-slate-400">
+                    <p className="text-[11px] font-medium text-zinc-400">
                       {currentMonthStats.monthNum}月支出
                     </p>
-                    <p className="tabular-nums mt-0.5 text-[22px] font-bold tracking-tight text-slate-900">
+                    <p className="tabular-nums mt-1 text-[22px] font-bold leading-none tracking-tight text-zinc-900">
                       ¥{formatMoney(currentMonthStats.expense)}
                     </p>
                   </div>
-                  <div className="border-l border-slate-100 pl-4">
-                    <p className="text-[11px] font-medium text-slate-400">收入</p>
-                    <p className="tabular-nums mt-0.5 text-[15px] font-semibold text-emerald-600">
+                  <div className="border-l border-zinc-100 pl-5">
+                    <p className="text-[11px] font-medium text-zinc-400">收入</p>
+                    <p className="tabular-nums mt-1 text-[16px] font-semibold leading-none text-[#15803D]">
                       ¥{formatMoney(currentMonthStats.income)}
                     </p>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[#1677FF]">
-                  月度分析
-                  <ChevronRight size={15} />
+                <span className="inline-flex items-center gap-0.5 text-[12px] font-medium text-zinc-500">
+                  账单
+                  <ChevronRight size={14} />
                 </span>
               </button>
 
               <RecordList
                 records={records}
                 pending={pending}
-                hasApiKey={hasApiKey}
+                hasApiKey={isModelReady}
                 onSelectRecord={setEditingRecord}
-                onQuickDelete={handleQuickDelete}
                 onExampleClick={(text) => void handleVoiceSubmit(text)}
                 onSeedDemo={() => void handleSeedDemo()}
                 onGoSettings={() => setActiveTab('settings')}

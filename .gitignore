@@ -8,3 +8,4 @@ dist/
 .vdr-log/
 .otty-dispatch/
 *.log
+*.tsbuildinfo

@@ -13,7 +13,6 @@ export interface CategoryBreakdownItem {
   category: CategoryId;
   label: string;
   color: string;
-  softBg: string;
   amount: number;
   count: number;
   ratio: number;
@@ -129,7 +128,6 @@ export function buildMonthlyAnalytics(
         category,
         label: meta.label,
         color: meta.color,
-        softBg: meta.softBg,
         amount,
         count: stats.count,
         ratio: activeTotal > 0 ? amount / activeTotal : 0,

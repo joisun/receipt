@@ -1,4 +1,4 @@
-import { BarChart3, Mic, Settings2 } from 'lucide-react';
+import { BarChart3, Mic, SlidersHorizontal } from 'lucide-react';
 import type { AppTab } from '../types';
 
 interface BottomNavProps {
@@ -16,10 +16,10 @@ export function BottomNav({ activeTab, onChange }: BottomNavProps) {
   return (
     <nav
       aria-label="主导航"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-900/[0.06] bg-white/88 backdrop-blur-xl"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/80 bg-white/92 backdrop-blur-xl"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
-      <div className="mx-auto grid h-[58px] max-w-[480px] grid-cols-3 items-center px-3">
+      <div className="mx-auto grid h-[56px] max-w-[480px] grid-cols-3 items-center px-3">
         {ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (
@@ -29,12 +29,12 @@ export function BottomNav({ activeTab, onChange }: BottomNavProps) {
               onClick={() => onChange(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 py-1.5 transition-colors ${
-                active ? 'text-[#1677FF]' : 'text-slate-400 hover:text-slate-600'
+                active ? 'text-zinc-900' : 'text-zinc-400 hover:text-zinc-600'
               }`}
             >
-              {item.id === 'record' && <Mic size={20} strokeWidth={active ? 2.3 : 1.9} />}
-              {item.id === 'analytics' && <BarChart3 size={20} strokeWidth={active ? 2.3 : 1.9} />}
-              {item.id === 'settings' && <Settings2 size={20} strokeWidth={active ? 2.3 : 1.9} />}
+              {item.id === 'record' && <Mic size={19} strokeWidth={active ? 2.25 : 1.75} />}
+              {item.id === 'analytics' && <BarChart3 size={19} strokeWidth={active ? 2.25 : 1.75} />}
+              {item.id === 'settings' && <SlidersHorizontal size={19} strokeWidth={active ? 2.25 : 1.75} />}
               <span className={`text-[11px] leading-none ${active ? 'font-semibold' : 'font-medium'}`}>
                 {item.label}
               </span>

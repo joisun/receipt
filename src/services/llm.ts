@@ -1,15 +1,5 @@
-import {
-  CATEGORY_LABEL_TO_ID,
-  CATEGORY_MAP,
-  PROVIDER_PRESETS,
-} from '../constants';
-import type {
-  BillType,
-  CategoryId,
-  ParsedBillDraft,
-  ProviderConfig,
-  ProviderId,
-} from '../types';
+import { CATEGORY_LABEL_TO_ID, CATEGORY_MAP } from '../constants';
+import type { BillType, CategoryId, ModelProvider, ParsedBillDraft } from '../types';
 import { getCurrentTimeStr, getTodayDateStr } from '../utils/format';
 
 export interface ParseResult {
@@ -24,12 +14,24 @@ export interface ConnectionTestResult {
   message: string;
 }
 
+function normalizeBaseRoot(baseUrl: string): string {
+  return baseUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/chat\/completions$/, '')
+    .replace(/\/models$/, '');
+}
+
 function buildCompletionsEndpoint(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
   if (trimmed.endsWith('/chat/completions')) {
     return trimmed;
   }
-  return `${trimmed}/chat/completions`;
+  return `${normalizeBaseRoot(trimmed)}/chat/completions`;
+}
+
+function buildModelsEndpoint(baseUrl: string): string {
+  return `${normalizeBaseRoot(baseUrl)}/models`;
 }
 
 function buildSystemPrompt(now: Date): string {
@@ -109,9 +111,10 @@ function normalizeDrafts(rawJson: unknown, fallbackText: string, now: Date): Par
   for (const entry of list) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const amountRaw = typeof obj.amount === 'string'
-      ? Number(obj.amount.replace(/[^\d.-]/g, ''))
-      : Number(obj.amount);
+    const amountRaw =
+      typeof obj.amount === 'string'
+        ? Number(obj.amount.replace(/[^\d.-]/g, ''))
+        : Number(obj.amount);
     if (!Number.isFinite(amountRaw) || amountRaw <= 0) continue;
 
     const type = normalizeType(obj.type);
@@ -143,40 +146,40 @@ function normalizeDrafts(rawJson: unknown, fallbackText: string, now: Date): Par
 }
 
 function buildRequestBody(
-  providerId: ProviderId,
-  model: string,
+  provider: ModelProvider,
   messages: Array<{ role: 'system' | 'user'; content: string }>,
 ): Record<string, unknown> {
-  const preset = PROVIDER_PRESETS[providerId];
   const body: Record<string, unknown> = {
-    model,
+    model: provider.model.trim(),
     messages,
     temperature: 0.1,
     stream: false,
   };
-  if (preset.disableThinking) {
+  if (provider.disableThinking) {
     body.enable_thinking = false;
   }
-  if (preset.useJsonResponseFormat) {
+  if (provider.useJsonResponseFormat) {
     body.response_format = { type: 'json_object' };
   }
   return body;
 }
 
 async function callChatCompletion(
-  providerId: ProviderId,
-  config: ProviderConfig,
+  provider: ModelProvider,
   messages: Array<{ role: 'system' | 'user'; content: string }>,
 ): Promise<{ content: string; latencyMs: number }> {
-  const apiKey = config.apiKey.trim();
-  const baseUrl = config.baseUrl.trim();
-  const model = config.model.trim();
+  const apiKey = provider.apiKey.trim();
+  const baseUrl = provider.baseUrl.trim();
+  const model = provider.model.trim();
 
-  if (!apiKey) {
-    throw new Error('尚未填写 API Key，请先到「设置」配置大模型密钥');
+  if (!baseUrl) {
+    throw new Error('请先填写接口地址 (Base URL)');
   }
-  if (!baseUrl || !model) {
-    throw new Error('模型 Base URL 或模型名称不能为空');
+  if (!apiKey) {
+    throw new Error('请先在「设置」填写 API Key');
+  }
+  if (!model) {
+    throw new Error('请先选择或填写模型 ID');
   }
 
   const endpoint = buildCompletionsEndpoint(baseUrl);
@@ -190,11 +193,11 @@ async function callChatCompletion(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify(buildRequestBody(providerId, model, messages)),
+      body: JSON.stringify(buildRequestBody(provider, messages)),
     });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
-    throw new Error(`网络请求失败（可能是跨域 CORS 限制或网络不可达）：${rawMsg}`);
+    throw new Error(`网络请求失败（可能跨域受限或地址不可达）：${rawMsg}`);
   }
 
   const latencyMs = Math.round(performance.now() - startedAt);
@@ -203,7 +206,7 @@ async function callChatCompletion(
     let detail = '';
     try {
       const errJson = (await response.json()) as {
-        error?: { message?: string; code?: string };
+        error?: { message?: string };
         message?: string;
       };
       detail = errJson.error?.message ?? errJson.message ?? '';
@@ -212,9 +215,9 @@ async function callChatCompletion(
     }
 
     if (response.status === 401 || response.status === 403) {
-      throw new Error(`API Key 无效或未开通该模型权限（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
+      throw new Error(`API Key 无效或无权限（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
     }
-    throw new Error(`模型接口报错（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
+    throw new Error(`接口错误（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
   }
 
   const data = (await response.json()) as {
@@ -228,10 +231,69 @@ async function callChatCompletion(
   return { content, latencyMs };
 }
 
+export async function fetchProviderModels(
+  baseUrl: string,
+  apiKey: string,
+): Promise<string[]> {
+  const cleanUrl = baseUrl.trim();
+  const cleanKey = apiKey.trim();
+  if (!cleanUrl) {
+    throw new Error('请先填写 Base URL');
+  }
+  if (!cleanKey) {
+    throw new Error('请先填写 API Key');
+  }
+
+  const endpoint = buildModelsEndpoint(cleanUrl);
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${cleanKey}`,
+      },
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    throw new Error(`拉取模型列表失败（可能跨域受限）：${rawMsg}`);
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(`鉴权失败（HTTP ${response.status}），请检查 API Key`);
+    }
+    throw new Error(`该端点暂不支持自动拉取模型列表（HTTP ${response.status}），可手动填写模型 ID`);
+  }
+
+  const payload = (await response.json()) as {
+    data?: Array<{ id?: string }>;
+    models?: Array<{ id?: string; name?: string }>;
+  };
+
+  const rawItems = Array.isArray(payload.data)
+    ? payload.data.map((m) => m.id ?? '')
+    : Array.isArray(payload.models)
+      ? payload.models.map((m) => m.id ?? m.name ?? '')
+      : [];
+
+  const unique = Array.from(
+    new Set(
+      rawItems
+        .map((id) => id.trim().replace(/^models\//, ''))
+        .filter((id) => id.length > 0),
+    ),
+  );
+
+  if (unique.length === 0) {
+    throw new Error('未返回可用模型，请手动填写模型 ID');
+  }
+
+  return unique.sort((a, b) => a.localeCompare(b));
+}
+
 export async function parseBillTextWithLlm(
   text: string,
-  providerId: ProviderId,
-  config: ProviderConfig,
+  provider: ModelProvider,
 ): Promise<ParseResult> {
   const cleaned = text.trim();
   if (!cleaned) {
@@ -242,7 +304,7 @@ export async function parseBillTextWithLlm(
   }
 
   const now = new Date();
-  const { content, latencyMs } = await callChatCompletion(providerId, config, [
+  const { content, latencyMs } = await callChatCompletion(provider, [
     { role: 'system', content: buildSystemPrompt(now) },
     { role: 'user', content: cleaned },
   ]);
@@ -251,35 +313,34 @@ export async function parseBillTextWithLlm(
   try {
     parsedJson = JSON.parse(extractJsonText(content));
   } catch {
-    throw new Error('AI 返回格式无法解析，请重试或更换模型');
+    throw new Error('模型返回格式无法解析，请重试或更换模型');
   }
 
   const drafts = normalizeDrafts(parsedJson, cleaned, now);
   if (drafts.length === 0) {
-    throw new Error('未识别到有效金额，请补充花费或收入金额，例如「午饭 25 元」');
+    throw new Error('未识别到有效金额，请补充金额，如「午饭 25 元」');
   }
 
   return {
     drafts,
     latencyMs,
-    model: config.model.trim(),
+    model: provider.model.trim(),
   };
 }
 
 export async function testProviderConnection(
-  providerId: ProviderId,
-  config: ProviderConfig,
+  provider: ModelProvider,
 ): Promise<ConnectionTestResult> {
   const startedAt = performance.now();
   try {
-    const { latencyMs } = await callChatCompletion(providerId, config, [
+    const { latencyMs } = await callChatCompletion(provider, [
       { role: 'system', content: '只返回 JSON: {"ok":true}' },
       { role: 'user', content: 'ping' },
     ]);
     return {
       ok: true,
       latencyMs,
-      message: `连接成功 · ${latencyMs}ms`,
+      message: `连接正常 · ${latencyMs}ms`,
     };
   } catch (err) {
     return {

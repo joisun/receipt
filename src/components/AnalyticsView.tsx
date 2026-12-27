@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { BillRecord, BillType, CategoryId } from '../types';
 import {
@@ -44,9 +44,9 @@ function CategoryDonutChart({
   selectedCategory,
   onSelectCategory,
 }: DonutChartProps) {
-  const radius = 68;
+  const radius = 66;
   const circumference = 2 * Math.PI * radius;
-  const gapPx = items.length > 1 ? 3 : 0;
+  const gapPx = items.length > 1 ? 2.5 : 0;
 
   let cumulativeOffset = 0;
   const segments = items.map((item) => {
@@ -66,15 +66,15 @@ function CategoryDonutChart({
     : null;
 
   return (
-    <div className="relative mx-auto flex h-[184px] w-[184px] items-center justify-center">
-      <svg viewBox="0 0 184 184" className="h-full w-full -rotate-90" aria-label="分类占比环形图">
+    <div className="relative mx-auto flex h-[176px] w-[176px] items-center justify-center">
+      <svg viewBox="0 0 176 176" className="h-full w-full -rotate-90" aria-label="分类占比环形图">
         <circle
-          cx="92"
-          cy="92"
+          cx="88"
+          cy="88"
           r={radius}
           fill="none"
-          stroke="#F1F5F9"
-          strokeWidth="20"
+          stroke="#F4F4F5"
+          strokeWidth="18"
         />
         {segments.map((seg) => {
           const isSelected = selectedCategory === seg.category;
@@ -82,15 +82,15 @@ function CategoryDonutChart({
           return (
             <circle
               key={seg.category}
-              cx="92"
-              cy="92"
+              cx="88"
+              cy="88"
               r={radius}
               fill="none"
               stroke={seg.color}
-              strokeWidth={isSelected ? 24 : 20}
+              strokeWidth={isSelected ? 22 : 18}
               strokeDasharray={`${seg.segLen} ${circumference}`}
               strokeDashoffset={seg.offset}
-              opacity={isDimmed ? 0.35 : 1}
+              opacity={isDimmed ? 0.28 : 1}
               className="cursor-pointer transition-all duration-200"
               onClick={() => onSelectCategory(isSelected ? null : seg.category)}
             />
@@ -103,17 +103,14 @@ function CategoryDonutChart({
         onClick={() => onSelectCategory(null)}
         className="absolute inset-0 flex flex-col items-center justify-center rounded-full px-5 text-center"
       >
-        <span className="text-[11px] font-medium text-slate-400">
+        <span className="text-[11px] font-medium text-zinc-400">
           {activeItem ? activeItem.label : activeType === 'expense' ? '总支出' : '总收入'}
         </span>
-        <span className="tabular-nums mt-0.5 text-[18px] font-bold tracking-tight text-slate-900">
+        <span className="tabular-nums mt-0.5 text-[18px] font-bold tracking-tight text-zinc-900">
           ¥{formatMoney(activeItem ? activeItem.amount : total)}
         </span>
         {activeItem && (
-          <span
-            className="tabular-nums mt-0.5 text-[11px] font-semibold"
-            style={{ color: activeItem.color }}
-          >
+          <span className="tabular-nums mt-0.5 text-[11px] font-semibold text-zinc-500">
             {(activeItem.ratio * 100).toFixed(1)}%
           </span>
         )}
@@ -152,7 +149,8 @@ export function AnalyticsView({
   const activeCount = activeType === 'expense' ? analytics.expenseCount : analytics.incomeCount;
   const activeDelta = activeType === 'expense' ? analytics.expenseDelta : analytics.incomeDelta;
   const prevTotal = activeType === 'expense' ? analytics.prevExpenseTotal : analytics.prevIncomeTotal;
-  const accentColor = activeType === 'expense' ? '#1677FF' : '#059669';
+  const activeBarColor = activeType === 'expense' ? '#18181B' : '#15803D';
+  const mutedBarColor = activeType === 'expense' ? '#D4D4D8' : '#BBF7D0';
 
   const drilldownRecords = useMemo(() => {
     if (!selectedCategory) return [];
@@ -203,7 +201,7 @@ export function AnalyticsView({
     setSelectedDay(null);
   }
 
-  const avgYRatio = analytics.dailyAverage > 0 ? Math.min(analytics.dailyAverage / maxDaily, 0.92) : 0;
+  const avgYRatio = analytics.dailyAverage > 0 ? Math.min(analytics.dailyAverage / maxDaily, 0.9) : 0;
 
   return (
     <div className="space-y-3.5 pb-6">
@@ -213,12 +211,12 @@ export function AnalyticsView({
           type="button"
           onClick={() => handleSwitchMonth(shiftMonthKey(selectedMonth, -1))}
           aria-label="上个月"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-900/[0.06] bg-white text-slate-600 transition-colors hover:bg-slate-50"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={15} />
         </button>
 
-        <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+        <div className="no-scrollbar scroll-fade-x flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5 pr-4">
           {monthChips.map((mk) => {
             const active = mk === selectedMonth;
             const isCurrentYear = mk.slice(0, 4) === currentMonth.slice(0, 4);
@@ -227,10 +225,10 @@ export function AnalyticsView({
                 key={mk}
                 type="button"
                 onClick={() => handleSwitchMonth(mk)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all ${
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
                   active
-                    ? 'bg-[#0F172A] text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-900/[0.06] hover:text-slate-900'
+                    ? 'bg-zinc-900 text-white'
+                    : 'border border-zinc-200/80 bg-white text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 {isCurrentYear ? formatShortMonthLabel(mk) : formatMonthLabel(mk)}
@@ -244,28 +242,28 @@ export function AnalyticsView({
           onClick={() => handleSwitchMonth(shiftMonthKey(selectedMonth, 1))}
           disabled={selectedMonth >= currentMonth}
           aria-label="下个月"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-900/[0.06] bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-35"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-35"
         >
-          <ChevronRight size={16} />
+          <ChevronRight size={15} />
         </button>
       </div>
 
       {/* Hero Summary Card */}
-      <section className="rounded-[24px] border border-slate-900/[0.06] bg-white p-5">
+      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5">
         <div className="flex items-center justify-between">
-          <span className="text-[13px] font-medium text-slate-500">
+          <span className="text-[13px] font-medium text-zinc-500">
             {formatMonthLabel(selectedMonth)}
           </span>
-          <div className="inline-flex rounded-full bg-[#F6F7F9] p-0.5">
+          <div className="inline-flex rounded-full bg-zinc-100 p-0.5">
             {(['expense', 'income'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => handleSwitchType(t)}
-                className={`rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all ${
+                className={`rounded-full px-3.5 py-1 text-[12px] font-medium transition-all ${
                   activeType === t
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-700'
+                    ? 'bg-white text-zinc-900 shadow-2xs'
+                    : 'text-zinc-500 hover:text-zinc-700'
                 }`}
               >
                 {t === 'expense' ? '支出' : '收入'}
@@ -275,55 +273,44 @@ export function AnalyticsView({
         </div>
 
         <div className="mt-3 flex items-baseline gap-1">
-          <span className="text-[20px] font-semibold text-slate-400">¥</span>
+          <span className="text-[19px] font-semibold text-zinc-400">¥</span>
           <span
             className={`tabular-nums text-[34px] font-bold leading-none tracking-tight ${
-              activeType === 'income' ? 'text-emerald-600' : 'text-slate-900'
+              activeType === 'income' ? 'text-[#15803D]' : 'text-zinc-900'
             }`}
           >
             {formatMoney(activeTotal)}
           </span>
         </div>
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
-          <span className="tabular-nums">共 {activeCount} 笔</span>
-          <span className="text-slate-300">·</span>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px] text-zinc-500">
+          <span className="tabular-nums">{activeCount} 笔</span>
+          <span className="text-zinc-300">·</span>
           <span className="tabular-nums">日均 ¥{formatMoney(analytics.dailyAverage)}</span>
           {(prevTotal > 0 || activeDelta !== 0) && (
             <>
-              <span className="text-slate-300">·</span>
-              <span
-                className={`tabular-nums inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                  activeDelta > 0
-                    ? activeType === 'expense'
-                      ? 'bg-orange-50 text-orange-600'
-                      : 'bg-emerald-50 text-emerald-700'
-                    : activeType === 'expense'
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {activeDelta > 0 ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
+              <span className="text-zinc-300">·</span>
+              <span className="tabular-nums rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
                 较上月 {activeDelta >= 0 ? '+' : '-'}¥{formatMoney(Math.abs(activeDelta))}
               </span>
             </>
           )}
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3.5">
-          <div className="rounded-2xl bg-[#F6F7F9] px-3.5 py-2.5">
-            <p className="text-[11px] text-slate-400">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-zinc-100 pt-3.5">
+          <div className="rounded-xl bg-[#F7F7F8] px-3.5 py-2.5">
+            <p className="text-[11px] text-zinc-500">
               {activeType === 'expense' ? '本月收入' : '本月支出'}
             </p>
-            <p className="tabular-nums mt-0.5 text-[15px] font-semibold text-slate-900">
+            <p className="tabular-nums mt-0.5 text-[15px] font-semibold text-zinc-900">
               ¥{formatMoney(activeType === 'expense' ? analytics.incomeTotal : analytics.expenseTotal)}
             </p>
           </div>
-          <div className="rounded-2xl bg-[#F6F7F9] px-3.5 py-2.5">
-            <p className="text-[11px] text-slate-400">本月结余</p>
+          <div className="rounded-xl bg-[#F7F7F8] px-3.5 py-2.5">
+            <p className="text-[11px] text-zinc-500">本月结余</p>
             <p
               className={`tabular-nums mt-0.5 text-[15px] font-semibold ${
-                analytics.balance >= 0 ? 'text-emerald-600' : 'text-rose-500'
+                analytics.balance >= 0 ? 'text-[#15803D]' : 'text-zinc-900'
               }`}
             >
               {analytics.balance >= 0 ? '+' : '-'}¥{formatMoney(Math.abs(analytics.balance))}
@@ -333,15 +320,15 @@ export function AnalyticsView({
       </section>
 
       {activeTotal === 0 ? (
-        <section className="rounded-[24px] border border-slate-900/[0.06] bg-white px-5 py-10 text-center">
-          <p className="text-[14px] font-medium text-slate-500">
+        <section className="rounded-2xl border border-zinc-200/80 bg-white px-5 py-10 text-center">
+          <p className="text-[14px] text-zinc-500">
             {formatMonthLabel(selectedMonth)}暂无{activeType === 'expense' ? '支出' : '收入'}记录
           </p>
           {records.length === 0 && (
             <button
               type="button"
               onClick={onSeedDemo}
-              className="mt-4 rounded-full bg-[#1677FF] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#0958D9]"
+              className="mt-4 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-zinc-800"
             >
               加载多月示例账单
             </button>
@@ -350,16 +337,16 @@ export function AnalyticsView({
       ) : (
         <>
           {/* Category Breakdown Donut + Ranking */}
-          <section className="rounded-[24px] border border-slate-900/[0.06] bg-white p-5">
+          <section className="rounded-2xl border border-zinc-200/80 bg-white p-5">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-[15px] font-semibold text-slate-900">
+              <h3 className="text-[15px] font-semibold text-zinc-900">
                 {activeType === 'expense' ? '支出分类' : '收入构成'}
               </h3>
               {selectedCategory && (
                 <button
                   type="button"
                   onClick={() => setSelectedCategory(null)}
-                  className="text-[12px] font-medium text-[#1677FF]"
+                  className="text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
                 >
                   查看全部
                 </button>
@@ -374,7 +361,7 @@ export function AnalyticsView({
               onSelectCategory={setSelectedCategory}
             />
 
-            <ul className="mt-4 space-y-2.5">
+            <ul className="mt-4 space-y-2">
               {analytics.breakdown.map((item) => {
                 const isSelected = selectedCategory === item.category;
                 const pct = (item.ratio * 100).toFixed(1);
@@ -383,29 +370,29 @@ export function AnalyticsView({
                     <button
                       type="button"
                       onClick={() => setSelectedCategory(isSelected ? null : item.category)}
-                      className={`flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition-colors ${
-                        isSelected ? 'bg-[#F6F7F9]' : 'hover:bg-slate-50'
+                      className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                        isSelected ? 'bg-[#F7F7F8]' : 'hover:bg-zinc-50'
                       }`}
                     >
-                      <CategoryIcon category={item.category} size="sm" />
+                      <CategoryIcon category={item.category} size="sm" inverted={isSelected} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-baseline gap-1.5">
-                            <span className="text-[14px] font-medium text-slate-900">{item.label}</span>
-                            <span className="tabular-nums text-[12px] text-slate-400">{pct}%</span>
-                            <span className="tabular-nums text-[11px] text-slate-400">{item.count}笔</span>
+                            <span className="text-[14px] font-medium text-zinc-900">{item.label}</span>
+                            <span className="tabular-nums text-[12px] text-zinc-400">{pct}%</span>
+                            <span className="tabular-nums text-[11px] text-zinc-400">{item.count}笔</span>
                           </div>
                           <div className="flex items-center gap-1">
-                            <span className="tabular-nums text-[14px] font-semibold text-slate-900">
+                            <span className="tabular-nums text-[14px] font-semibold text-zinc-900">
                               ¥{formatMoney(item.amount)}
                             </span>
                             <ChevronDown
                               size={14}
-                              className={`text-slate-400 transition-transform ${isSelected ? 'rotate-180' : ''}`}
+                              className={`text-zinc-400 transition-transform ${isSelected ? 'rotate-180' : ''}`}
                             />
                           </div>
                         </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100">
                           <div
                             className="h-full rounded-full transition-all duration-300"
                             style={{
@@ -418,21 +405,21 @@ export function AnalyticsView({
                     </button>
 
                     {isSelected && drilldownRecords.length > 0 && (
-                      <div className="mt-1.5 ml-11 space-y-1 border-l-2 border-slate-100 pl-3">
+                      <div className="mt-1.5 ml-11 space-y-1 border-l border-zinc-200 pl-3">
                         {drilldownRecords.map((rec) => (
                           <button
                             key={rec.id}
                             type="button"
                             onClick={() => onSelectRecord(rec)}
-                            className="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-slate-50"
+                            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-zinc-50"
                           >
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-slate-800">{rec.note}</p>
-                              <p className="tabular-nums text-[11px] text-slate-400">
+                              <p className="truncate font-medium text-zinc-800">{rec.note}</p>
+                              <p className="tabular-nums text-[11px] text-zinc-400">
                                 {rec.date.slice(5)} {rec.time}
                               </p>
                             </div>
-                            <span className="tabular-nums ml-2 shrink-0 font-semibold text-slate-900">
+                            <span className="tabular-nums ml-2 shrink-0 font-semibold text-zinc-900">
                               ¥{formatMoney(rec.amount)}
                             </span>
                           </button>
@@ -446,33 +433,33 @@ export function AnalyticsView({
           </section>
 
           {/* Daily Trend Bar Chart */}
-          <section className="rounded-[24px] border border-slate-900/[0.06] bg-white p-5">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-slate-900">每日趋势</h3>
+          <section className="rounded-2xl border border-zinc-200/80 bg-white p-5">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-[15px] font-semibold text-zinc-900">每日趋势</h3>
+                <span className="tabular-nums text-[11px] text-zinc-400">
+                  日均 ¥{formatCompactYuan(analytics.dailyAverage)}
+                </span>
+              </div>
               {activeDailyPoint && (
-                <span className="tabular-nums rounded-full bg-[#F6F7F9] px-2.5 py-1 text-[12px] font-medium text-slate-700">
+                <span className="tabular-nums rounded-full bg-[#F7F7F8] px-2.5 py-1 text-[12px] font-medium text-zinc-700">
                   {Number(selectedMonth.slice(5))}月{activeDailyPoint.day}日 · ¥
                   {formatMoney(activeDailyPoint.amount)}
                 </span>
               )}
             </div>
 
-            <div className="relative h-[132px] w-full pt-2">
+            <div className="relative h-[126px] w-full pt-1">
               {avgYRatio > 0 && (
                 <div
-                  className="pointer-events-none absolute inset-x-0 flex items-center"
+                  className="pointer-events-none absolute inset-x-0 border-t border-dashed border-zinc-300"
                   style={{ bottom: `${22 + avgYRatio * 96}px` }}
-                >
-                  <div className="w-full border-t border-dashed border-slate-300/90" />
-                  <span className="tabular-nums ml-1 shrink-0 rounded bg-white/90 px-1 text-[10px] text-slate-400">
-                    日均 {formatCompactYuan(analytics.dailyAverage)}
-                  </span>
-                </div>
+                />
               )}
 
               <div className="flex h-[98px] items-end gap-[3px]">
                 {analytics.dailySeries.map((pt) => {
-                  const pct = pt.amount > 0 ? Math.max((pt.amount / maxDaily) * 100, 6) : 3;
+                  const pct = pt.amount > 0 ? Math.max((pt.amount / maxDaily) * 100, 10) : 3;
                   const isFocused = activeDailyPoint?.day === pt.day && pt.amount > 0;
                   return (
                     <button
@@ -481,20 +468,18 @@ export function AnalyticsView({
                       onClick={() => setSelectedDay(pt.day)}
                       onMouseEnter={() => pt.amount > 0 && setSelectedDay(pt.day)}
                       aria-label={`${pt.day}日 ¥${pt.amount}`}
-                      className="group flex h-full flex-1 items-end justify-center focus:outline-none"
+                      className="flex h-full flex-1 items-end justify-center focus:outline-none"
                     >
                       <span
-                        className="w-full max-w-[10px] rounded-t-full transition-all duration-200"
+                        className="w-full max-w-[10px] rounded-t-sm transition-all duration-200"
                         style={{
                           height: `${pct}%`,
                           backgroundColor:
                             pt.amount === 0
-                              ? '#EEF2F6'
+                              ? '#F1F2F4'
                               : isFocused
-                                ? accentColor
-                                : activeType === 'expense'
-                                  ? '#93C5FD'
-                                  : '#6EE7B7',
+                                ? activeBarColor
+                                : mutedBarColor,
                         }}
                       />
                     </button>
@@ -502,7 +487,7 @@ export function AnalyticsView({
                 })}
               </div>
 
-              <div className="tabular-nums mt-1.5 flex justify-between text-[10px] text-slate-400">
+              <div className="tabular-nums mt-1.5 flex justify-between text-[10px] text-zinc-400">
                 <span>1日</span>
                 <span>10日</span>
                 <span>20日</span>
@@ -513,39 +498,37 @@ export function AnalyticsView({
 
           {/* Top Records */}
           {analytics.topRecords.length > 0 && (
-            <section className="rounded-[24px] border border-slate-900/[0.06] bg-white p-5">
-              <h3 className="mb-3 text-[15px] font-semibold text-slate-900">
+            <section className="rounded-2xl border border-zinc-200/80 bg-white p-5">
+              <h3 className="mb-3 text-[15px] font-semibold text-zinc-900">
                 本月大额{activeType === 'expense' ? '支出' : '收入'}
               </h3>
-              <ol className="divide-y divide-slate-100">
+              <ol className="divide-y divide-zinc-100">
                 {analytics.topRecords.map((rec, idx) => (
                   <li key={rec.id}>
                     <button
                       type="button"
                       onClick={() => onSelectRecord(rec)}
-                      className="flex w-full items-center gap-3 py-2.5 text-left transition-colors hover:bg-slate-50/70"
+                      className="flex w-full items-center gap-3 py-2.5 text-left transition-colors hover:bg-zinc-50/70"
                     >
                       <span
-                        className={`tabular-nums flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        className={`tabular-nums flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
                           idx === 0
-                            ? 'bg-[#1677FF] text-white'
-                            : idx < 3
-                              ? 'bg-[#EFF6FF] text-[#1677FF]'
-                              : 'bg-slate-100 text-slate-400'
+                            ? 'bg-zinc-900 text-white'
+                            : 'bg-zinc-100 text-zinc-500'
                         }`}
                       >
                         {idx + 1}
                       </span>
                       <CategoryIcon category={rec.category} size="sm" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] font-medium text-slate-900">{rec.note}</p>
-                        <p className="tabular-nums text-[11px] text-slate-400">
+                        <p className="truncate text-[14px] font-medium text-zinc-900">{rec.note}</p>
+                        <p className="tabular-nums text-[11px] text-zinc-400">
                           {rec.date.slice(5)} {rec.time}
                         </p>
                       </div>
                       <span
                         className={`tabular-nums shrink-0 text-[15px] font-semibold ${
-                          activeType === 'income' ? 'text-emerald-600' : 'text-slate-900'
+                          activeType === 'income' ? 'text-[#15803D]' : 'text-zinc-900'
                         }`}
                       >
                         ¥{formatMoney(rec.amount)}
@@ -559,11 +542,11 @@ export function AnalyticsView({
         </>
       )}
 
-      {/* 6-Month Comparison Chart (always visible to jump across historical months) */}
-      <section className="rounded-[24px] border border-slate-900/[0.06] bg-white p-5">
+      {/* 6-Month Comparison Chart */}
+      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-[15px] font-semibold text-slate-900">近 6 个月对比</h3>
-          <span className="text-[11px] text-slate-400">点击柱子切换月份</span>
+          <h3 className="text-[15px] font-semibold text-zinc-900">近 6 个月对比</h3>
+          <span className="text-[11px] text-zinc-400">点击切换月份</span>
         </div>
 
         <div className="grid h-[142px] grid-cols-6 items-end gap-2">
@@ -579,29 +562,29 @@ export function AnalyticsView({
                 className="flex h-full flex-col items-center justify-end gap-1.5 focus:outline-none"
               >
                 <span
-                  className={`tabular-nums text-[10px] font-medium ${
-                    isCurrent ? 'text-slate-900 font-semibold' : 'text-slate-400'
+                  className={`tabular-nums text-[10px] ${
+                    isCurrent ? 'font-semibold text-zinc-900' : 'text-zinc-400'
                   }`}
                 >
                   {val > 0 ? `¥${formatCompactYuan(val)}` : '0'}
                 </span>
                 <div className="flex h-[94px] w-full items-end justify-center">
                   <span
-                    className="w-6 rounded-t-lg transition-all duration-300"
+                    className="w-6 rounded-t-md transition-all duration-300"
                     style={{
                       height: `${barHeight}px`,
                       backgroundColor:
                         val === 0
-                          ? '#EEF2F6'
+                          ? '#F1F2F4'
                           : isCurrent
-                            ? accentColor
-                            : '#CBD5E1',
+                            ? activeBarColor
+                            : '#D4D4D8',
                     }}
                   />
                 </div>
                 <span
                   className={`text-[11px] ${
-                    isCurrent ? 'font-semibold text-slate-900' : 'text-slate-400'
+                    isCurrent ? 'font-semibold text-zinc-900' : 'text-zinc-400'
                   }`}
                 >
                   {pt.shortLabel}

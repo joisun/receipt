@@ -2,15 +2,14 @@
 
 @layer base {
   :root {
-    --bg-canvas: #F6F7F9;
+    --bg-canvas: #F7F7F8;
     --bg-surface: #FFFFFF;
-    --ink-primary: #0F172A;
-    --ink-secondary: #64748B;
-    --ink-muted: #94A3B8;
-    --brand: #1677FF;
-    --brand-hover: #0958D9;
-    --income: #059669;
-    --danger: #EF4444;
+    --ink-primary: #111827;
+    --ink-secondary: #52525B;
+    --ink-muted: #A1A1AA;
+    --accent: #18181B;
+    --income: #15803D;
+    --danger: #DC2626;
   }
 
   html,
@@ -35,6 +34,11 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
 }
 
 @keyframes voiceWave {
@@ -63,7 +67,7 @@
 @keyframes sheetSlideUp {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(14px);
   }
   to {
     opacity: 1;
@@ -72,5 +76,5 @@
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: sheetSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }

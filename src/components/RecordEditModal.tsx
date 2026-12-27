@@ -67,7 +67,7 @@ export function RecordEditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/35 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[1px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -75,11 +75,11 @@ export function RecordEditModal({
         aria-modal="true"
         aria-label="编辑账单"
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-[460px] rounded-t-[28px] bg-white px-5 pb-6 pt-5 shadow-2xl sm:rounded-[28px]"
+        className="animate-sheet-up w-full max-w-[456px] rounded-t-3xl bg-white px-5 pb-6 pt-5 shadow-xl sm:rounded-3xl"
         style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}
       >
         <div className="mb-4 flex items-center justify-between">
-          <div className="inline-flex rounded-full bg-slate-100 p-1">
+          <div className="inline-flex rounded-full bg-zinc-100 p-0.5">
             {(['expense', 'income'] as const).map((t) => (
               <button
                 key={t}
@@ -87,8 +87,8 @@ export function RecordEditModal({
                 onClick={() => handleTypeSwitch(t)}
                 className={`rounded-full px-4 py-1 text-[13px] font-medium transition-all ${
                   type === t
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-700'
+                    ? 'bg-white text-zinc-900 shadow-2xs'
+                    : 'text-zinc-500 hover:text-zinc-700'
                 }`}
               >
                 {t === 'expense' ? '支出' : '收入'}
@@ -100,15 +100,15 @@ export function RecordEditModal({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-700"
           >
             <X size={16} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex items-baseline gap-2 border-b border-slate-100 pb-3">
-            <span className="text-[22px] font-semibold text-slate-400">¥</span>
+          <div className="flex items-baseline gap-2 border-b border-zinc-100 pb-3">
+            <span className="text-[22px] font-semibold text-zinc-400">¥</span>
             <input
               type="number"
               step="0.01"
@@ -117,7 +117,7 @@ export function RecordEditModal({
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               aria-label="金额"
-              className="tabular-nums w-full bg-transparent text-[32px] font-bold tracking-tight text-slate-900 focus:outline-none"
+              className="tabular-nums w-full bg-transparent text-[32px] font-bold tracking-tight text-zinc-900 focus:outline-none"
             />
           </div>
 
@@ -131,12 +131,12 @@ export function RecordEditModal({
                   onClick={() => setCategory(cat.id)}
                   className={`flex flex-col items-center gap-1.5 rounded-2xl border py-2.5 transition-all ${
                     selected
-                      ? 'border-[#1677FF] bg-[#EFF6FF]/70'
-                      : 'border-transparent bg-slate-50 hover:bg-slate-100/80'
+                      ? 'border-zinc-900 bg-zinc-50'
+                      : 'border-transparent bg-zinc-50/70 hover:bg-zinc-100/80'
                   }`}
                 >
-                  <CategoryIcon category={cat.id} size="sm" />
-                  <span className={`text-[12px] ${selected ? 'font-semibold text-[#1677FF]' : 'text-slate-600'}`}>
+                  <CategoryIcon category={cat.id} size="sm" inverted={selected} />
+                  <span className={`text-[12px] ${selected ? 'font-semibold text-zinc-900' : 'text-zinc-600'}`}>
                     {cat.label}
                   </span>
                 </button>
@@ -150,14 +150,14 @@ export function RecordEditModal({
               value={date}
               onChange={(e) => setDate(e.target.value)}
               aria-label="日期"
-              className="tabular-nums rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-[13px] text-slate-800 focus:border-[#1677FF] focus:bg-white focus:outline-none"
+              className="tabular-nums rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[13px] text-zinc-800 focus:border-zinc-500 focus:bg-white focus:outline-none"
             />
             <input
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
               aria-label="时间"
-              className="tabular-nums rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-[13px] text-slate-800 focus:border-[#1677FF] focus:bg-white focus:outline-none"
+              className="tabular-nums rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[13px] text-zinc-800 focus:border-zinc-500 focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -167,11 +167,11 @@ export function RecordEditModal({
             onChange={(e) => setNote(e.target.value)}
             placeholder="备注说明"
             aria-label="备注"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[14px] text-slate-900 placeholder:text-slate-400 focus:border-[#1677FF] focus:bg-white focus:outline-none"
+            className="w-full rounded-xl border border-zinc-200 bg-zinc-50/60 px-3.5 py-2.5 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:bg-white focus:outline-none"
           />
 
           {record.rawText && (
-            <p className="truncate rounded-xl bg-slate-50 px-3 py-2 text-[12px] text-slate-400">
+            <p className="truncate rounded-xl bg-zinc-50 px-3 py-2 text-[12px] text-zinc-400">
               原话：{record.rawText}
             </p>
           )}
@@ -181,7 +181,7 @@ export function RecordEditModal({
               type="button"
               onClick={handleDelete}
               disabled={saving}
-              className="flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50/70 px-4 text-[14px] font-medium text-rose-600 transition-colors hover:bg-rose-100/80"
+              className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 text-[14px] font-medium text-red-600 transition-colors hover:border-red-200 hover:bg-red-50/60"
             >
               <Trash2 size={15} />
               删除
@@ -189,7 +189,7 @@ export function RecordEditModal({
             <button
               type="submit"
               disabled={saving}
-              className="h-11 flex-1 rounded-2xl bg-[#1677FF] text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(22,119,255,0.28)] transition-colors hover:bg-[#0958D9] disabled:opacity-60"
+              className="h-11 flex-1 rounded-xl bg-zinc-900 text-[14px] font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-60"
             >
               保存修改
             </button>

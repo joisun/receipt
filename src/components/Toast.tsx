@@ -1,4 +1,4 @@
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { AlertCircle, Check } from 'lucide-react';
 
 export interface ToastState {
   id: number;
@@ -19,11 +19,11 @@ export function Toast({ toast }: ToastProps) {
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4"
     >
-      <div className="animate-sheet-up flex max-w-[380px] items-center gap-2 rounded-full bg-[#0F172A]/92 px-4 py-2.5 text-[13px] font-medium text-white shadow-lg backdrop-blur-md">
+      <div className="animate-sheet-up flex max-w-[380px] items-center gap-2 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white shadow-md">
         {toast.kind === 'success' ? (
-          <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
+          <Check size={14} strokeWidth={2.5} className="shrink-0 text-emerald-400" />
         ) : (
-          <AlertCircle size={15} className="shrink-0 text-rose-400" />
+          <AlertCircle size={14} className="shrink-0 text-red-400" />
         )}
         <span className="truncate">{toast.text}</span>
       </div>

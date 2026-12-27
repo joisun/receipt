@@ -24,8 +24,8 @@ export interface CategoryMeta {
   id: CategoryId;
   label: string;
   type: BillType;
+  /** Restrained editorial chart color */
   color: string;
-  softBg: string;
   icon: string;
 }
 
@@ -46,32 +46,21 @@ export interface BillRecord {
   parseMs?: number;
 }
 
-export type ProviderId = 'xfyun' | 'gemini' | 'bailian' | 'custom';
-
-export interface ProviderConfig {
+export interface ModelProvider {
+  id: string;
+  name: string;
   baseUrl: string;
   apiKey: string;
   model: string;
-}
-
-export interface ProviderPreset {
-  id: ProviderId;
-  name: string;
-  shortName: string;
-  badge: string;
-  defaultBaseUrl: string;
-  altBaseUrl?: string;
-  defaultModel: string;
-  suggestedModels: string[];
   disableThinking?: boolean;
   useJsonResponseFormat?: boolean;
   consoleUrl?: string;
-  keyPlaceholder: string;
+  fetchedModels?: string[];
 }
 
 export interface LlmSettings {
-  activeProvider: ProviderId;
-  providers: Record<ProviderId, ProviderConfig>;
+  activeProviderId: string;
+  providers: ModelProvider[];
 }
 
 export interface ParsedBillDraft {

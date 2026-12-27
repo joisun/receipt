@@ -103,17 +103,17 @@ export function VoiceComposer({
   return (
     <div
       className="fixed inset-x-0 z-20 px-4"
-      style={{ bottom: 'calc(66px + env(safe-area-inset-bottom))' }}
+      style={{ bottom: 'calc(64px + env(safe-area-inset-bottom))' }}
     >
       <div className="mx-auto max-w-[448px]">
         {listening && (
-          <div className="animate-sheet-up mb-2 flex items-center justify-between rounded-2xl bg-[#0F172A] px-4 py-2.5 text-white shadow-lg">
+          <div className="animate-sheet-up mb-2 flex items-center justify-between rounded-2xl bg-zinc-900 px-4 py-2.5 text-white shadow-md">
             <div className="flex items-center gap-2.5 overflow-hidden">
-              <span className="flex h-4 items-center gap-[3px]" aria-hidden="true">
-                <span className="animate-voice-bar-1 h-4 w-[3px] rounded-full bg-[#60A5FA]" />
-                <span className="animate-voice-bar-2 h-4 w-[3px] rounded-full bg-[#3B82F6]" />
-                <span className="animate-voice-bar-3 h-4 w-[3px] rounded-full bg-[#60A5FA]" />
-                <span className="animate-voice-bar-4 h-4 w-[3px] rounded-full bg-[#93C5FD]" />
+              <span className="flex h-3.5 items-center gap-[3px]" aria-hidden="true">
+                <span className="animate-voice-bar-1 h-3.5 w-[2.5px] rounded-full bg-white/70" />
+                <span className="animate-voice-bar-2 h-3.5 w-[2.5px] rounded-full bg-white" />
+                <span className="animate-voice-bar-3 h-3.5 w-[2.5px] rounded-full bg-white/80" />
+                <span className="animate-voice-bar-4 h-3.5 w-[2.5px] rounded-full bg-white/60" />
               </span>
               <span className="truncate text-[13px] font-medium">
                 {text || '正在聆听，说完自动入账…'}
@@ -131,7 +131,7 @@ export function VoiceComposer({
 
         <form
           onSubmit={handleFormSubmit}
-          className="flex items-center gap-2 rounded-[26px] border border-slate-900/[0.08] bg-white/95 p-1.5 pl-4 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-shadow focus-within:border-[#1677FF]/40 focus-within:shadow-[0_8px_32px_rgba(22,119,255,0.14)]"
+          className="flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white p-1.5 pl-4 shadow-[0_6px_24px_rgba(0,0,0,0.06)] transition-colors focus-within:border-zinc-400"
         >
           <input
             ref={inputRef}
@@ -143,7 +143,7 @@ export function VoiceComposer({
             enterKeyHint="send"
             disabled={isSubmitting}
             aria-label="语音或文字记账输入框"
-            className="min-w-0 flex-1 bg-transparent py-2 text-[15px] text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
+            className="min-w-0 flex-1 bg-transparent py-2 text-[15px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none disabled:opacity-60"
           />
 
           <button
@@ -153,13 +153,13 @@ export function VoiceComposer({
             aria-label={listening ? '停止录音' : '开始语音记账'}
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all active:scale-95 ${
               listening
-                ? 'bg-rose-500 text-white shadow-[0_4px_14px_rgba(239,68,68,0.38)]'
+                ? 'bg-red-600 text-white'
                 : hasText
-                  ? 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  : 'bg-[#1677FF] text-white shadow-[0_4px_14px_rgba(22,119,255,0.36)] hover:bg-[#0958D9]'
+                  ? 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                  : 'bg-zinc-900 text-white hover:bg-zinc-800'
             }`}
           >
-            {listening ? <Square size={15} fill="currentColor" /> : <Mic size={19} strokeWidth={2.2} />}
+            {listening ? <Square size={14} fill="currentColor" /> : <Mic size={18} strokeWidth={2} />}
           </button>
 
           {hasText && (
@@ -167,9 +167,9 @@ export function VoiceComposer({
               type="submit"
               disabled={isSubmitting}
               aria-label="发送记账"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1677FF] text-white shadow-[0_4px_14px_rgba(22,119,255,0.34)] transition-all hover:bg-[#0958D9] active:scale-95 disabled:opacity-60"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white transition-all hover:bg-zinc-800 active:scale-95 disabled:opacity-60"
             >
-              {isSubmitting ? <Loader2 size={18} className="animate-spin" /> : <ArrowUp size={19} strokeWidth={2.4} />}
+              {isSubmitting ? <Loader2 size={17} className="animate-spin" /> : <ArrowUp size={18} strokeWidth={2.2} />}
             </button>
           )}
         </form>
