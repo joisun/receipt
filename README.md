@@ -67,13 +67,12 @@ pnpm run build
 
 ## 模型接入与跨域说明
 
-默认内置 3 个常用配置模板，同时可在「设置 → 新增」中添加任意 OpenAI 兼容服务（如 DeepSeek、OpenRouter、Groq 等）：
+默认内置 2 个通用模板，同时可在「设置 → 新增」中自由添加阿里云百炼、DeepSeek、OpenRouter 等任意 OpenAI 兼容服务：
 
 | 渠道 | 默认 Base URL | 推荐快模型 | 说明 |
 | :--- | :--- | :--- | :--- |
 | 讯飞星辰 MaaS | `/proxy/xfyun/v2` | `spark-x2.6-1.7b` | 上游拒绝浏览器 `OPTIONS` 预检，需走同源无状态反代；勾选「关闭思考模式」约 0.5s～1s |
 | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash-lite` | 支持浏览器直连 CORS，且麦克风自动启用原生音频直传 |
-| 阿里云百炼 | `https://dashscope.aliyuncs.com/compatible-mode/v1`（或专属业务空间地址） | `qwen-flash` / `qwen-turbo` | 支持浏览器直连 CORS，需使用对应空间的 `sk-...` 密钥 |
 
 所有 `API Key` 仅保存在浏览器本地 `localStorage`，不会上传至本项目服务器或打包进代码。
 

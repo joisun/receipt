@@ -107,16 +107,6 @@ export const INITIAL_PROVIDERS: ModelProvider[] = [
     useJsonResponseFormat: true,
     consoleUrl: 'https://aistudio.google.com/app/api-keys',
   },
-  {
-    id: 'bailian',
-    name: '阿里百炼',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    apiKey: import.meta.env.VITE_BAILIAN_API_KEY ?? '',
-    model: 'qwen-turbo',
-    disableThinking: true,
-    useJsonResponseFormat: false,
-    consoleUrl: 'https://bailian.console.aliyun.com/',
-  },
 ];
 
 export const DEFAULT_LLM_SETTINGS: LlmSettings = {
