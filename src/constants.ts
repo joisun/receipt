@@ -110,7 +110,7 @@ export const INITIAL_PROVIDERS: ModelProvider[] = [
   {
     id: 'bailian',
     name: '阿里百炼',
-    baseUrl: 'https://ws-czbxayaj5j0b45lk.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiKey: import.meta.env.VITE_BAILIAN_API_KEY ?? '',
     model: 'qwen-turbo',
     disableThinking: true,
