@@ -1,15 +1,17 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnalyticsView } from './components/AnalyticsView';
 import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
 import { RecordEditModal } from './components/RecordEditModal';
+import { NumberTicker } from './components/ui/number-ticker';
 import { RecordList } from './components/RecordList';
 import { SettingsView } from './components/SettingsView';
-import { Toast, type ToastState } from './components/Toast';
+import { Toast, TOAST_DURATION_MS, type ToastState } from './components/Toast';
 import { VoiceComposer } from './components/VoiceComposer';
 import { CATEGORY_MAP } from './constants';
+import { resolveVoiceRoute } from './utils/voice';
 import {
   addRecordsFromDrafts,
   db,
@@ -18,23 +20,30 @@ import {
   updateBillRecord,
 } from './db';
 import {
+  TranscriptError,
   parseBillAudioWithGemini,
   parseBillTextWithLlm,
-  supportsDirectAudioInput,
+  transcribeAudio,
+  type ParseResult,
 } from './services/llm';
 import type { RecordedAudio } from './services/recorder';
 import {
   getActiveProvider,
   loadLlmSettings,
+  loadVoiceSettings,
+  saveVoiceSettings,
   requestPersistentStorage,
   saveLlmSettings,
 } from './services/storage';
-import type { AppTab, BillRecord, LlmSettings, PendingEntry } from './types';
-import { formatMoney, getCurrentMonthKey, getMonthKey } from './utils/format';
+import type { AppTab, BillRecord, LlmSettings, PendingEntry, VoiceSettings } from './types';
+import { formatMoney, moneyTickerProps, getCurrentMonthKey, getMonthKey } from './utils/format';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('record');
   const [settings, setSettings] = useState<LlmSettings>(() => loadLlmSettings());
+  const [typing, setTyping] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [voiceEdit, setVoiceEdit] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingEntry | null>(null);
   const [editingRecord, setEditingRecord] = useState<BillRecord | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -46,6 +55,10 @@ export default function App() {
     void requestPersistentStorage();
   }, []);
 
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
+
   function notify(kind: 'success' | 'error', text: string) {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -53,7 +66,7 @@ export default function App() {
     setToast({ id: Date.now(), kind, text });
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 3200);
+    }, TOAST_DURATION_MS);
   }
 
   function handleUpdateSettings(next: LlmSettings) {
@@ -65,10 +78,29 @@ export default function App() {
   const isModelReady = Boolean(
     activeProvider.baseUrl.trim() && activeProvider.apiKey.trim() && activeProvider.model.trim(),
   );
-  const preferDirectAudio = useMemo(
-    () => isModelReady && supportsDirectAudioInput(activeProvider),
-    [activeProvider, isModelReady],
-  );
+  const [voice, setVoice] = useState(() => loadVoiceSettings(settings));
+  function handleVoiceSettings(next: VoiceSettings) {
+    saveVoiceSettings(next);
+    setVoice(next);
+  }
+
+  const voiceRoute = resolveVoiceRoute(voice);
+  const geminiDirect = voiceRoute.protocol === 'gemini';
+  function allowVoiceInput() {
+    if (voice.mode === 'browser') return true;
+    let error = '';
+    if (!voice.apiKey.trim() || !voice.baseUrl.trim() || !voice.model.trim()) {
+      error = '请先填完整语音模型配置';
+    } else if (voiceRoute.protocol === 'unsupported') {
+      error = '当前地址与模型没有匹配的语音识别接口，请重新选择';
+    } else if (!geminiDirect && !isModelReady) {
+      error = '请先配置转写后使用的记账模型';
+    }
+    if (!error) return true;
+    notify('error', error);
+    setActiveTab('settings');
+    return false;
+  }
 
   const currentMonthStats = useMemo(() => {
     const mk = getCurrentMonthKey();
@@ -86,46 +118,29 @@ export default function App() {
     };
   }, [records]);
 
-  async function handleVoiceSubmit(rawText: string) {
-    if (!isModelReady) {
-      notify('error', '请先在「设置」完成模型接口配置');
-      setActiveTab('settings');
-      return;
-    }
+  function keepTranscript(transcript: string) {
+    if (!transcript) return;
+    setVoiceEdit(transcript);
+    setTyping(true);
+  }
 
-    const pendingItem: PendingEntry = {
-      id: `pending_${Date.now()}`,
-      rawText,
-      startedAt: Date.now(),
-    };
-    setPending(pendingItem);
-
-    try {
-      const { drafts, latencyMs, model } = await parseBillTextWithLlm(rawText, activeProvider);
-      const saved = await addRecordsFromDrafts(drafts, rawText, {
-        modelUsed: model,
-        parseMs: latencyMs,
-      });
-
-      if (saved.length === 1) {
-        const rec = saved[0];
-        const sign = rec.type === 'income' ? '+' : '-';
-        notify(
-          'success',
-          `已记账 · ${CATEGORY_MAP[rec.category].label} ${sign}¥${formatMoney(rec.amount)} (${(latencyMs / 1000).toFixed(1)}s)`,
-        );
-      } else {
-        notify('success', `已记入 ${saved.length} 笔账单 (${(latencyMs / 1000).toFixed(1)}s)`);
-      }
-    } catch (err) {
-      notify('error', err instanceof Error ? err.message : '解析失败，请重试');
-    } finally {
-      setPending(null);
+  function handleTypingChange(next: boolean) {
+    setTyping(next);
+    if (!next && voiceEdit === '') {
+      setVoiceEdit(null);
     }
   }
 
-  async function handleAudioSubmit(audio: RecordedAudio) {
-    if (!isModelReady) {
+  async function handleSubmit(input: string | RecordedAudio, source: 'text' | 'voice' | 'edit' | 'example') {
+    if (source === 'edit' && typeof input === 'string') {
+      keepTranscript(input);
+      return;
+    }
+    let transcript = source === 'voice' && typeof input === 'string' ? input : '';
+    const direct = typeof input !== 'string' && geminiDirect;
+    if (!direct && !isModelReady) {
+      if (source === 'text') setTyping(true);
+      else keepTranscript(transcript);
       notify('error', '请先在「设置」完成模型接口配置');
       setActiveTab('settings');
       return;
@@ -133,21 +148,39 @@ export default function App() {
 
     const pendingItem: PendingEntry = {
       id: `pending_${Date.now()}`,
-      rawText: `语音 (${(audio.durationMs / 1000).toFixed(1)}s)`,
+      rawText: typeof input === 'string' ? input : `语音 (${(input.durationMs / 1000).toFixed(1)}s)`,
       startedAt: Date.now(),
     };
     setPending(pendingItem);
 
     try {
-      const { drafts, rawText, latencyMs, model } = await parseBillAudioWithGemini(
-        audio,
-        activeProvider,
-      );
+      let result: ParseResult;
+      if (typeof input === 'string') {
+        result = await parseBillTextWithLlm(input, activeProvider);
+      } else if (geminiDirect) {
+        if (source === 'edit') {
+          const { rawText } = await parseBillAudioWithGemini(input.blob, voice, { transcribeOnly: true });
+          return keepTranscript(rawText);
+        }
+        result = await parseBillAudioWithGemini(input.blob, voice);
+      } else {
+        transcript = await transcribeAudio(input.blob, voice);
+        if (source === 'edit') return keepTranscript(transcript);
+        setPending({ ...pendingItem, rawText: transcript });
+        result = await parseBillTextWithLlm(transcript, activeProvider);
+        result.latencyMs = Date.now() - pendingItem.startedAt;
+      }
+      const { drafts, rawText, latencyMs, model } = result;
       const saved = await addRecordsFromDrafts(drafts, rawText, {
         modelUsed: model,
         parseMs: latencyMs,
       });
 
+      if (source === 'text') {
+        if (voiceEdit !== null) setVoiceEdit(null);
+        else setDraftText('');
+        setTyping(false);
+      }
       if (saved.length === 1) {
         const rec = saved[0];
         const sign = rec.type === 'income' ? '+' : '-';
@@ -159,7 +192,10 @@ export default function App() {
         notify('success', `已记入 ${saved.length} 笔账单 (${(latencyMs / 1000).toFixed(1)}s)`);
       }
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : '语音解析失败，请重试');
+      const recovered = err instanceof TranscriptError ? err.transcript : transcript;
+      if (source === 'text') setTyping(true);
+      else keepTranscript(recovered);
+      notify('error', err instanceof Error ? err.message : '解析失败，请重试');
     } finally {
       setPending(null);
     }
@@ -209,7 +245,7 @@ export default function App() {
           </button>
         </header>
 
-        <main className={activeTab === 'record' ? 'flex-1 pb-[146px]' : 'flex-1 pb-[80px]'}>
+        <main key={activeTab} className={activeTab === 'record' ? 'flex-1 pb-[calc(178px+env(safe-area-inset-bottom))]' : 'flex-1 pb-[80px]'}>
           {activeTab === 'record' && (
             <div className="space-y-3">
               {/* Monthly Glance Strip */}
@@ -223,14 +259,16 @@ export default function App() {
                     <p className="text-[11px] font-medium text-zinc-400">
                       {currentMonthStats.monthNum}月支出
                     </p>
-                    <p className="tabular-nums mt-1 text-[22px] font-bold leading-none tracking-tight text-zinc-900">
-                      ¥{formatMoney(currentMonthStats.expense)}
+                    <p className="tabular-nums mt-1 inline-flex items-center text-[22px] font-bold leading-[1.15] tracking-tight text-zinc-900">
+                      <span>¥</span>
+                      <NumberTicker {...moneyTickerProps} value={currentMonthStats.expense} />
                     </p>
                   </div>
                   <div className="border-l border-zinc-100 pl-5">
                     <p className="text-[11px] font-medium text-zinc-400">收入</p>
-                    <p className="tabular-nums mt-1 text-[16px] font-semibold leading-none text-[#15803D]">
-                      ¥{formatMoney(currentMonthStats.income)}
+                    <p className="tabular-nums mt-1 inline-flex items-center text-[16px] font-semibold leading-[1.15] text-[#15803D]">
+                      <span>¥</span>
+                      <NumberTicker {...moneyTickerProps} value={currentMonthStats.income} />
                     </p>
                   </div>
                 </div>
@@ -245,7 +283,7 @@ export default function App() {
                 pending={pending}
                 hasApiKey={isModelReady}
                 onSelectRecord={setEditingRecord}
-                onExampleClick={(text) => void handleVoiceSubmit(text)}
+                onExampleClick={(text) => void handleSubmit(text, 'example')}
                 onSeedDemo={() => void handleSeedDemo()}
                 onGoSettings={() => setActiveTab('settings')}
               />
@@ -263,6 +301,8 @@ export default function App() {
           {activeTab === 'settings' && (
             <SettingsView
               settings={settings}
+              voice={voice}
+              onChangeVoice={handleVoiceSettings}
               recordCount={records.length}
               onUpdateSettings={handleUpdateSettings}
               onSeedDemo={handleSeedDemo}
@@ -275,9 +315,15 @@ export default function App() {
       {activeTab === 'record' && (
         <VoiceComposer
           isSubmitting={pending !== null}
-          preferDirectAudio={preferDirectAudio}
-          onSubmitText={handleVoiceSubmit}
-          onSubmitAudio={handleAudioSubmit}
+          voiceRoute={voiceRoute}
+          apiKey={voice.apiKey}
+          allowVoiceInput={allowVoiceInput}
+          text={voiceEdit ?? draftText}
+          setText={voiceEdit !== null ? setVoiceEdit : setDraftText}
+          typing={typing}
+          setTyping={handleTypingChange}
+          onSubmit={handleSubmit}
+          onSpeechError={keepTranscript}
           onNotify={notify}
         />
       )}

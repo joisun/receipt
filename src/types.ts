@@ -54,7 +54,6 @@ export interface ModelProvider {
   model: string;
   disableThinking?: boolean;
   useJsonResponseFormat?: boolean;
-  consoleUrl?: string;
   fetchedModels?: string[];
 }
 
@@ -85,4 +84,8 @@ export interface BackupPayload {
   app: 'bills';
   exportedAt: string;
   records: BillRecord[];
+}
+
+export interface VoiceSettings extends Pick<ModelProvider, 'baseUrl' | 'apiKey' | 'model' | 'fetchedModels'> {
+  mode: 'browser' | 'model';
 }

@@ -1,5 +1,7 @@
 import { AlertCircle, Check } from 'lucide-react';
 
+export const TOAST_DURATION_MS = 3200;
+
 export interface ToastState {
   id: number;
   kind: 'success' | 'error';
@@ -19,7 +21,11 @@ export function Toast({ toast }: ToastProps) {
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4"
     >
-      <div className="animate-sheet-up flex max-w-[380px] items-center gap-2 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white shadow-md">
+      <div
+        key={toast.id}
+        style={{ animationDuration: `${TOAST_DURATION_MS}ms` }}
+        className="toast-message flex max-w-[380px] items-center gap-2 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white shadow-md"
+      >
         {toast.kind === 'success' ? (
           <Check size={14} strokeWidth={2.5} className="shrink-0 text-emerald-400" />
         ) : (

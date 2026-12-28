@@ -1,5 +1,11 @@
 import type { BillRecord } from '../types';
 
+export const moneyTickerProps = {
+  locale: 'zh-CN',
+  format: { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+  duration: 480,
+};
+
 export function formatMoney(amount: number, showDecimals = true): string {
   const abs = Math.abs(amount);
   return abs.toLocaleString('zh-CN', {

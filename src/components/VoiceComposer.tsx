@@ -1,271 +1,329 @@
-import { ArrowUp, Loader2, Mic, Square } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import {
-  isAudioRecorderSupported,
-  startAudioRecording,
-  type AudioRecorderHandle,
-  type RecordedAudio,
-} from '../services/recorder';
-import {
-  createSpeechSession,
-  isIosSafariDevice,
-  isSpeechRecognitionSupported,
-} from '../services/speech';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { startAudioRecording, type AudioRecorderHandle, type RecordedAudio } from '../services/recorder';
+import { createRealtimeSession, createSpeechSession, type SpeechSession, type SpeechSessionCallbacks } from '../services/speech';
+import { isStreamingRoute, type VoiceRoute } from '../utils/voice';
 
 interface VoiceComposerProps {
+  text: string;
+  setText: (value: string) => void;
   isSubmitting: boolean;
-  preferDirectAudio: boolean;
-  onSubmitText: (text: string) => Promise<void>;
-  onSubmitAudio: (audio: RecordedAudio) => Promise<void>;
+  voiceRoute: VoiceRoute;
+  apiKey: string;
+  allowVoiceInput: () => boolean;
+  typing: boolean;
+  setTyping: (typing: boolean) => void;
+  onSubmit: (input: string | RecordedAudio, source: 'text' | 'voice' | 'edit') => Promise<void>;
+  onSpeechError: (transcript: string) => void;
   onNotify: (kind: 'success' | 'error', text: string) => void;
 }
 
+const HOLD_MS = 260;
+const SWIPE_DISTANCE = 56;
+type ReleaseAction = 'voice' | 'edit' | 'cancel';
+
+interface Press {
+  id: number;
+  startX: number;
+  startY: number;
+  timer: number;
+  action: ReleaseAction;
+  speech?: SpeechSession;
+  recorder?: AudioRecorderHandle;
+  released?: boolean;
+  ended?: boolean;
+  transcript: string;
+}
+
+function releaseAction(press: Press, event: PointerEvent): ReleaseAction {
+  const left = press.startX - event.clientX;
+  const up = press.startY - event.clientY;
+  if (up >= SWIPE_DISTANCE && up >= left) return 'edit';
+  if (left >= SWIPE_DISTANCE) return 'cancel';
+  return 'voice';
+}
+
 export function VoiceComposer({
-  isSubmitting,
-  preferDirectAudio,
-  onSubmitText,
-  onSubmitAudio,
-  onNotify,
+  text, setText, typing, setTyping, isSubmitting, voiceRoute, apiKey, allowVoiceInput, onSubmit, onSpeechError, onNotify,
 }: VoiceComposerProps) {
-  const [text, setText] = useState('');
-  const [listening, setListening] = useState(false);
-  const [finishingSpeech, setFinishingSpeech] = useState(false);
-  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [phase, setPhase] = useState<'idle' | 'starting' | 'listening' | 'ended' | 'finishing'>('idle');
+  const [action, setAction] = useState<ReleaseAction>('voice');
+  const [preview, setPreview] = useState('');
+  const [seconds, setSeconds] = useState(0);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const previewRef = useRef<HTMLSpanElement>(null);
+  const press = useRef<Press | null>(null);
+  const held = useRef(false);
 
-  const speechRef = useRef<{ start: () => void; stop: () => void } | null>(null);
-  const recorderRef = useRef<AudioRecorderHandle | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const latestTranscriptRef = useRef('');
-  const autoSubmittedRef = useRef(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  function reset() {
+    press.current = null;
+    setPhase('idle');
+    setAction('voice');
+    setPreview('');
+    setSeconds(0);
+  }
 
-  const speechSupported = isSpeechRecognitionSupported();
-  const audioRecorderSupported = isAudioRecorderSupported();
-  const useDirectAudio = preferDirectAudio && audioRecorderSupported;
+  function cancel() {
+    const current = press.current;
+    if (!current) return;
+    window.clearTimeout(current.timer);
+    reset();
+    current.speech?.cancel();
+    current.recorder?.cancel();
+  }
+
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    if (typing) field.style.height = field.scrollHeight + 'px';
+  }, [typing, text]);
 
   useEffect(() => {
+    if (typing && !isSubmitting) inputRef.current?.focus();
+  }, [typing, isSubmitting]);
+
+  useEffect(() => {
+    const element = previewRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [preview]);
+
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.hidden) cancel();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      speechRef.current?.stop();
-      recorderRef.current?.cancel();
-      if (timerRef.current) window.clearInterval(timerRef.current);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      cancel();
     };
   }, []);
 
-  function stopTimer() {
-    if (timerRef.current) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    setRecordSeconds(0);
-  }
+  useEffect(() => {
+    if (phase !== 'listening') return;
+    const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
-  async function submitValue(raw: string) {
-    const trimmed = raw.trim();
-    if (!trimmed || isSubmitting) return;
-    setText('');
-    latestTranscriptRef.current = '';
-    await onSubmitText(trimmed);
-  }
-
-  async function handleDirectAudioToggle() {
-    if (listening && recorderRef.current) {
-      const handle = recorderRef.current;
-      recorderRef.current = null;
-      setListening(false);
-      stopTimer();
-      try {
-        const audio = await handle.stop();
-        await onSubmitAudio(audio);
-      } catch (err) {
-        onNotify('error', err instanceof Error ? err.message : '录音失败，请重试');
-      }
+  function submitTranscript(current: Press) {
+    reset();
+    if (!current.transcript) {
+      onNotify('error', '未识别到文字，请重试或在设置中切换语音模型');
       return;
     }
+    void onSubmit(current.transcript, current.action === 'edit' ? 'edit' : 'voice');
+  }
 
+  async function begin(current: Press) {
+    held.current = true;
+    if (!allowVoiceInput()) {
+      reset();
+      return;
+    }
+    setPhase('starting');
     try {
-      const handle = await startAudioRecording();
-      recorderRef.current = handle;
-      setListening(true);
-      setRecordSeconds(0);
-      timerRef.current = window.setInterval(() => {
-        setRecordSeconds((s) => s + 1);
-      }, 1000);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : '无法启动录音');
-    }
-  }
-
-  function handleSpeechToggle() {
-    if (listening) {
-      setFinishingSpeech(true);
-      speechRef.current?.stop();
-      return;
-    }
-
-    if (!speechSupported) {
-      onNotify('error', '当前浏览器不支持网页语音，请点输入框用手机键盘听写');
-      inputRef.current?.focus();
-      return;
-    }
-
-    latestTranscriptRef.current = '';
-    autoSubmittedRef.current = false;
-    setFinishingSpeech(false);
-
-    const session = createSpeechSession({
-      onTranscript: (transcript, isFinal) => {
-        latestTranscriptRef.current = transcript;
-        setText(transcript);
-        if (isFinal && transcript.trim() && !autoSubmittedRef.current) {
-          autoSubmittedRef.current = true;
-          setListening(false);
-          setFinishingSpeech(false);
-          void submitValue(transcript);
-        }
-      },
-      onError: (msg) => {
-        setListening(false);
-        setFinishingSpeech(false);
-        onNotify('error', msg);
-      },
-      onEnd: (hadError) => {
-        setListening(false);
-        setFinishingSpeech(false);
-        const pending = latestTranscriptRef.current.trim();
-        if (pending && !autoSubmittedRef.current) {
-          autoSubmittedRef.current = true;
-          void submitValue(pending);
+      if (voiceRoute.protocol !== 'browser' && !isStreamingRoute(voiceRoute)) {
+        const recorder = await startAudioRecording();
+        // The user may release while the browser is asking for permission.
+        if (press.current !== current) {
+          recorder.cancel();
           return;
         }
-        if (!pending && !hadError && !autoSubmittedRef.current) {
-          onNotify(
-            'error',
-            isIosSafariDevice()
-              ? 'Safari 未返回文字：请在设置切换 Gemini 用录音直传，或开启 iPhone 听写 / 用键盘麦克风'
-              : '未识别到语音内容，请靠近麦克风重试',
-          );
-        }
-      },
-    });
-
-    if (!session) return;
-    speechRef.current = session;
-    try {
-      session.start();
-      setListening(true);
-    } catch {
-      setListening(false);
-      onNotify('error', '无法启动麦克风，请检查浏览器权限');
-    }
-  }
-
-  function handleMicClick() {
-    if (isSubmitting) return;
-    if (useDirectAudio) {
-      void handleDirectAudioToggle();
-    } else {
-      handleSpeechToggle();
-    }
-  }
-
-  function handleFormSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (listening) {
-      if (recorderRef.current) {
-        recorderRef.current.cancel();
-        recorderRef.current = null;
-        stopTimer();
+        current.recorder = recorder;
       } else {
-        autoSubmittedRef.current = true;
-        speechRef.current?.stop();
+        const callbacks: SpeechSessionCallbacks = {
+          onTranscript(value) {
+            if (press.current !== current) return;
+            current.transcript = value;
+            setPreview(value);
+          },
+          onError(message) {
+            if (press.current !== current) return;
+            reset();
+            if (current.action !== 'cancel') {
+              onSpeechError(current.transcript);
+              onNotify('error', message);
+            }
+          },
+          onEnd(hadError) {
+            if (press.current !== current) return;
+            current.ended = true;
+            if (hadError) reset();
+            else if (current.released) submitTranscript(current);
+            else setPhase('ended');
+          },
+        };
+        const session = isStreamingRoute(voiceRoute)
+          ? createRealtimeSession(voiceRoute, apiKey, callbacks)
+          : createSpeechSession(callbacks);
+        if (!session) throw new Error('浏览器不支持听写，请切换语音模型或轻点打字');
+        current.speech = session;
+        await session.start();
+        if (press.current !== current || current.released || current.ended) return;
       }
-      setListening(false);
-      setFinishingSpeech(false);
+      setPhase('listening');
+    } catch (error) {
+      if (press.current !== current) return;
+      reset();
+      onNotify('error', error instanceof Error ? error.message : '无法启动录音');
     }
-    void submitValue(text);
   }
 
-  const hasText = text.trim().length > 0;
-  const formattedSec = `00:${String(recordSeconds).padStart(2, '0')}`;
+  function handleDown(e: PointerEvent<HTMLButtonElement>) {
+    if (!e.isPrimary || e.button !== 0 || press.current || isSubmitting) return;
+    held.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const current: Press = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      timer: window.setTimeout(() => void begin(current), HOLD_MS),
+      action: 'voice',
+      transcript: '',
+    };
+    press.current = current;
+  }
+
+  function handleMove(e: PointerEvent<HTMLButtonElement>) {
+    const current = press.current;
+    if (!current || e.pointerId !== current.id || current.released) return;
+    current.action = releaseAction(current, e);
+    setAction(current.action);
+  }
+
+  async function handleUp(e: PointerEvent<HTMLButtonElement>) {
+    const current = press.current;
+    if (!current || e.pointerId !== current.id || current.released) return;
+    window.clearTimeout(current.timer);
+    current.action = releaseAction(current, e);
+    if (current.action === 'cancel') {
+      held.current = true;
+      cancel();
+      return;
+    }
+    if (!held.current) {
+      reset();
+      return;
+    }
+    current.released = true;
+    setPhase('finishing');
+    if (current.speech) {
+      if (current.ended) submitTranscript(current);
+      else current.speech.stop();
+    } else if (current.recorder) {
+      try {
+        const audio = await current.recorder.stop();
+        if (press.current !== current) return;
+        reset();
+        void onSubmit(audio, current.action);
+      } catch (error) {
+        if (press.current !== current) return;
+        reset();
+        onNotify('error', error instanceof Error ? error.message : '录音失败，请重试');
+      }
+    } else {
+      // Permission hasn't been granted yet. Never start recording after release.
+      reset();
+      onNotify('error', '麦克风尚未就绪，请授权后重新按住说话');
+    }
+  }
+
+  const recording = phase !== 'idle';
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const hint = phase === 'starting' ? '正在打开麦克风…'
+    : phase === 'finishing' ? '正在识别…'
+    : action === 'cancel' ? '松开取消'
+    : action === 'edit' ? '松开编辑'
+    : '松手记账 · 上滑编辑 · 左滑取消';
 
   return (
-    <div
-      className="fixed inset-x-0 z-20 px-4"
-      style={{ bottom: 'calc(64px + env(safe-area-inset-bottom))' }}
-    >
-      <div className="mx-auto max-w-[448px]">
-        {listening && (
-          <div className="animate-sheet-up mb-2 flex items-center justify-between rounded-2xl bg-zinc-900 px-4 py-2.5 text-white shadow-md">
-            <div className="flex items-center gap-2.5 overflow-hidden">
-              <span className="flex h-3.5 items-center gap-[3px]" aria-hidden="true">
-                <span className="animate-voice-bar-1 h-3.5 w-[2.5px] rounded-full bg-white/70" />
-                <span className="animate-voice-bar-2 h-3.5 w-[2.5px] rounded-full bg-white" />
-                <span className="animate-voice-bar-3 h-3.5 w-[2.5px] rounded-full bg-white/80" />
-                <span className="animate-voice-bar-4 h-3.5 w-[2.5px] rounded-full bg-white/60" />
-              </span>
-              <span className="truncate text-[13px] font-medium">
-                {useDirectAudio
-                  ? `录音中 ${formattedSec} · 说完点完成`
-                  : finishingSpeech
-                    ? '正在结束识别…'
-                    : text || '正在聆听，说完点完成…'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleMicClick}
-              className="ml-2 shrink-0 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-white hover:bg-white/25"
-            >
-              完成
-            </button>
-          </div>
-        )}
-
-        <form
-          onSubmit={handleFormSubmit}
-          className="flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white p-1.5 pl-4 shadow-[0_6px_24px_rgba(0,0,0,0.06)] transition-colors focus-within:border-zinc-400"
-        >
-          <input
-            ref={inputRef}
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="说一句话，如：今天吃饭 25 元"
-            maxLength={300}
-            enterKeyHint="send"
-            disabled={isSubmitting}
-            aria-label="语音或文字记账输入框"
-            className="min-w-0 flex-1 bg-transparent py-2 text-[15px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none disabled:opacity-60"
-          />
-
-          <button
-            type="button"
-            onClick={handleMicClick}
-            disabled={isSubmitting}
-            aria-label={listening ? '停止录音' : '开始语音记账'}
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all active:scale-95 ${
-              listening
-                ? 'bg-red-600 text-white'
-                : hasText
-                  ? 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                  : 'bg-zinc-900 text-white hover:bg-zinc-800'
+    <div className="fixed inset-x-0 z-20 px-4" style={{ bottom: 'calc(86px + env(safe-area-inset-bottom))' }}>
+      <form
+        className="relative mx-auto flex min-h-16 max-w-[448px] items-center rounded-[32px] border border-zinc-200 bg-white px-5 py-3 shadow-[0_6px_24px_rgba(0,0,0,0.09)] focus-within:border-zinc-400"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (typing && text.trim() && !isSubmitting) {
+            inputRef.current?.blur();
+            void onSubmit(text.trim(), 'text');
+          }
+        }}
+      >
+        {(phase === 'listening' || (recording && preview)) && (
+          <div
+            role="status"
+            className={`animate-sheet-up absolute inset-x-0 bottom-full mb-3 flex items-center gap-3 rounded-2xl px-4 py-3 text-white transition-colors ${
+              action === 'cancel' ? 'bg-red-600' : 'bg-zinc-900'
             }`}
           >
-            {listening ? <Square size={14} fill="currentColor" /> : <Mic size={18} strokeWidth={2} />}
+            <span className="flex h-5 items-center gap-[3px]" aria-hidden="true">
+              {['animate-voice-bar-1', 'animate-voice-bar-2', 'animate-voice-bar-3', 'animate-voice-bar-4'].map((animation) => (
+                <span
+                  key={animation}
+                  className={
+                    phase === 'listening'
+                      ? `${animation} h-full w-[3px] rounded-full bg-white`
+                      : 'h-2 w-[3px] rounded-full bg-white/70'
+                  }
+                />
+              ))}
+            </span>
+            <span ref={previewRef} className="max-h-32 min-w-0 flex-1 overflow-y-auto wrap-anywhere text-base">
+              {preview || (action === 'cancel' ? '松开取消' : '正在聆听…')}
+            </span>
+            <span className="tabular-nums text-sm text-white/75">{clock}</span>
+          </div>
+        )}
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229
+            ) {
+              return;
+            }
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }}
+          onFocus={() => setTyping(true)}
+          onBlur={() => setTyping(false)}
+          tabIndex={typing ? 0 : -1}
+          placeholder="例如，今天吃饭 25 元"
+          maxLength={300}
+          enterKeyHint="send"
+          disabled={isSubmitting || recording}
+          aria-label="语音或文字记账输入框"
+          className={`max-h-32 min-w-0 flex-1 resize-none bg-transparent text-base outline-none ${typing ? '' : 'pointer-events-none opacity-0'}`}
+        />
+        {!typing && (
+          <button
+            type="button"
+            disabled={isSubmitting}
+            aria-label="按住说话，轻点打字"
+            onPointerDown={handleDown}
+            onPointerMove={handleMove}
+            onPointerUp={handleUp}
+            onPointerCancel={(event) => { if (press.current?.id === event.pointerId) cancel(); }}
+            onLostPointerCapture={(event) => {
+              const current = press.current;
+              if (current?.id === event.pointerId && !current.released) cancel();
+            }}
+            onContextMenu={(event) => event.preventDefault()}
+            onClick={(event) => {
+              if (!recording && (!held.current || event.detail === 0)) inputRef.current?.focus();
+            }}
+            className={`absolute inset-0 flex touch-none select-none items-center justify-center rounded-full text-[17px] font-semibold transition-colors [-webkit-touch-callout:none] ${
+              recording ? action === 'cancel' ? 'bg-red-600 text-white' : 'bg-zinc-900 text-white' : 'active:bg-zinc-100'
+            }`}
+          >
+            {isSubmitting ? '正在记账…' : recording ? <span className="text-[15px]">{hint}</span> : '按住说话，轻点打字'}
           </button>
-
-          {hasText && (
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              aria-label="发送记账"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white transition-all hover:bg-zinc-800 active:scale-95 disabled:opacity-60"
-            >
-              {isSubmitting ? <Loader2 size={17} className="animate-spin" /> : <ArrowUp size={18} strokeWidth={2.2} />}
-            </button>
-          )}
-        </form>
-      </div>
+        )}
+      </form>
     </div>
   );
 }

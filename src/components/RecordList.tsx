@@ -1,7 +1,8 @@
 import { Mic } from 'lucide-react';
 import { CATEGORY_MAP, QUICK_EXAMPLES } from '../constants';
 import type { BillRecord, PendingEntry } from '../types';
-import { formatMoney, formatSignedMoney, groupRecordsByDate } from '../utils/format';
+import { formatMoney, moneyTickerProps, formatSignedMoney, getTodayDateStr, groupRecordsByDate } from '../utils/format';
+import { NumberTicker } from './ui/number-ticker';
 import { CategoryIcon } from './CategoryIcon';
 
 interface RecordListProps {
@@ -24,6 +25,10 @@ export function RecordList({
   onGoSettings,
 }: RecordListProps) {
   const groups = groupRecordsByDate(records);
+  const today = getTodayDateStr();
+  function dailyTotal(date: string, amount: number) {
+    return date === today ? <NumberTicker {...moneyTickerProps} value={amount} /> : formatMoney(amount);
+  }
 
   if (records.length === 0 && !pending) {
     return (
@@ -93,9 +98,17 @@ export function RecordList({
           <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5 text-[12px] text-zinc-500">
             <span className="font-medium text-zinc-600">{group.label}</span>
             <div className="tabular-nums flex items-center gap-3">
-              {group.expenseTotal > 0 && <span>支 ¥{formatMoney(group.expenseTotal)}</span>}
+              {group.expenseTotal > 0 && (
+                <span className="inline-flex items-center leading-[1.15]">
+                  <span>支 ¥</span>
+                  {dailyTotal(group.date, group.expenseTotal)}
+                </span>
+              )}
               {group.incomeTotal > 0 && (
-                <span className="text-[#15803D]">收 ¥{formatMoney(group.incomeTotal)}</span>
+                <span className="inline-flex items-center leading-[1.15] text-[#15803D]">
+                  <span>收 ¥</span>
+                  {dailyTotal(group.date, group.incomeTotal)}
+                </span>
               )}
             </div>
           </div>

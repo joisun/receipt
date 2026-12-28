@@ -2,21 +2,16 @@ import {
   Check,
   Database,
   Download,
-  ExternalLink,
-  Eye,
-  EyeOff,
   FilePlus2,
   FileSpreadsheet,
-  Loader2,
   PlugZap,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   clearAllRecords,
   exportRecordsAsCsv,
@@ -25,15 +20,24 @@ import {
 } from '../db';
 import {
   fetchProviderModels,
+  fetchVoiceModels,
   testProviderConnection,
   type ConnectionTestResult,
 } from '../services/llm';
 import { createCustomProvider, getActiveProvider } from '../services/storage';
-import type { LlmSettings, ModelProvider } from '../types';
+import type { LlmSettings, ModelProvider, VoiceSettings } from '../types';
 import { getTodayDateStr } from '../utils/format';
+import { Button } from './ui/button-clean';
+import { Checkbox } from './ui/checkbox-clean';
+import { Select } from './ui/select-clean';
+import { TextField } from './ui/text-field-clean';
+
+type ModelTarget = 'voice' | 'bill';
 
 interface SettingsViewProps {
   settings: LlmSettings;
+  voice: VoiceSettings;
+  onChangeVoice: (next: VoiceSettings) => void;
   recordCount: number;
   onUpdateSettings: (next: LlmSettings) => void;
   onSeedDemo: () => Promise<void>;
@@ -52,14 +56,16 @@ function triggerDownload(content: string, filename: string, mime: string) {
 
 export function SettingsView({
   settings,
+  voice,
+  onChangeVoice,
   recordCount,
   onUpdateSettings,
   onSeedDemo,
   onNotify,
 }: SettingsViewProps) {
-  const [showKey, setShowKey] = useState(false);
-  const [fetchingModels, setFetchingModels] = useState(false);
-  const [showModelList, setShowModelList] = useState(false);
+  const [fetching, setFetching] = useState<ModelTarget | null>(null);
+  const [openList, setOpenList] = useState<ModelTarget | null>(null);
+  const modelRequest = useRef<AbortController | null>(null);
   const [modelFilter, setModelFilter] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
@@ -71,7 +77,7 @@ export function SettingsView({
 
   function selectProvider(id: string) {
     setTestResult(null);
-    setShowModelList(false);
+    setOpenList(null);
     setModelFilter('');
     onUpdateSettings({
       ...settings,
@@ -92,7 +98,7 @@ export function SettingsView({
   function handleAddProvider() {
     const nextProvider = createCustomProvider(settings.providers.length);
     setTestResult(null);
-    setShowModelList(false);
+    setOpenList(null);
     setModelFilter('');
     onUpdateSettings({
       activeProviderId: nextProvider.id,
@@ -104,7 +110,7 @@ export function SettingsView({
     if (settings.providers.length <= 1) return;
     const remaining = settings.providers.filter((p) => p.id !== currentProvider.id);
     setTestResult(null);
-    setShowModelList(false);
+    setOpenList(null);
     onUpdateSettings({
       activeProviderId: remaining[0].id,
       providers: remaining,
@@ -112,21 +118,44 @@ export function SettingsView({
     onNotify('success', `已移除模型配置「${currentProvider.name}」`);
   }
 
-  async function handleFetchModels() {
-    setFetchingModels(true);
+  // Discard a slow response if the user edits the configuration or leaves Settings.
+  useEffect(() => {
+    return () => modelRequest.current?.abort();
+  }, [settings, voice]);
+
+  function patchModel(target: ModelTarget, patch: Partial<Omit<VoiceSettings, 'mode'>>) {
+    if (target === 'voice') onChangeVoice({ ...voice, ...patch });
+    else patchCurrentProvider(patch);
+    setOpenList(null);
+  }
+
+  async function handleFetchModels(target: ModelTarget) {
+    const request = new AbortController();
+    modelRequest.current = request;
+    setFetching(target);
+    setOpenList(null);
     try {
-      const models = await fetchProviderModels(currentProvider.baseUrl, currentProvider.apiKey);
-      patchCurrentProvider({
-        fetchedModels: models,
-        model: currentProvider.model.trim() || models[0],
-      });
-      setShowModelList(true);
+      const models = target === 'voice'
+        ? await fetchVoiceModels(voice, request.signal)
+        : await fetchProviderModels(currentProvider.baseUrl, currentProvider.apiKey, request.signal);
+      if (!models.length) {
+        onNotify(
+          'error',
+          target === 'voice'
+            ? '未找到匹配的语音模型，可手动填写 Model ID'
+            : '接口未返回可用模型，可手动填写 Model ID',
+        );
+        return;
+      }
+      const current = target === 'voice' ? voice : currentProvider;
+      patchModel(target, { fetchedModels: models, model: current.model.trim() || models[0] });
+      setOpenList(target);
       setModelFilter('');
-      onNotify('success', `已拉取 ${models.length} 个可用模型`);
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : '拉取模型列表失败');
+      if (!request.signal.aborted) onNotify('error', err instanceof Error ? err.message : '拉取模型列表失败');
     } finally {
-      setFetchingModels(false);
+      modelRequest.current = null;
+      setFetching(null);
     }
   }
 
@@ -141,12 +170,78 @@ export function SettingsView({
     }
   }
 
-  const fetchedModels = currentProvider.fetchedModels ?? [];
-  const filteredModels = useMemo(() => {
-    const q = modelFilter.trim().toLowerCase();
-    if (!q) return fetchedModels;
-    return fetchedModels.filter((m) => m.toLowerCase().includes(q));
-  }, [fetchedModels, modelFilter]);
+  function renderModelFields(target: ModelTarget) {
+    const config = target === 'voice' ? voice : currentProvider;
+    const prefix = target === 'voice' ? 'voice-' : '';
+    const id = prefix + 'model-input';
+    const { model: value, fetchedModels: models = [] } = config;
+    const expanded = openList === target;
+    const filtered = models.filter((m) => m.toLowerCase().includes(modelFilter.trim().toLowerCase()));
+
+    return (
+      <>
+        <TextField
+          id={prefix + 'base-url-input'} label="Base URL" size="lg"
+          value={config.baseUrl} autoCapitalize="none" spellCheck={false}
+          onChange={(e) => patchModel(target, { baseUrl: e.target.value, fetchedModels: [] })}
+        />
+        <TextField
+          id={prefix + 'api-key-input'} label="API Key" size="lg" type="password"
+          value={config.apiKey} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          onChange={(e) => patchModel(target, { apiKey: e.target.value, fetchedModels: [] })}
+        />
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor={id} className="text-[13px] font-medium">Model ID</label>
+            {models.length > 0 && (
+              <Button size="sm" variant="ghost" aria-expanded={expanded}
+                onClick={() => { setOpenList(expanded ? null : target); setModelFilter(''); }}>
+                {expanded ? '收起列表' : `已拉取 ${models.length} 个`}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <TextField
+              id={id} aria-label="Model ID" size="lg" className="min-w-0 flex-1"
+              inputClassName="text-[13px]!" value={value} autoCapitalize="none" spellCheck={false}
+              onChange={(e) => patchModel(target, { model: e.target.value })}
+            />
+            <Button
+              size="lg" variant="secondary" icon={<RefreshCw />}
+              className="px-2! [--h:36px]! pointer-coarse:[--h:40px]!"
+              loading={fetching === target} disabled={fetching !== null}
+              onClick={() => handleFetchModels(target)}
+            >
+              拉取模型
+            </Button>
+          </div>
+          {expanded && models.length > 0 && (
+            <div className="mt-2 space-y-1">
+              {models.length > 6 && (
+                <TextField value={modelFilter} placeholder="筛选模型" aria-label="筛选模型"
+                  onChange={(e) => setModelFilter(e.target.value)} />
+              )}
+              <ul className="max-h-[176px] overflow-y-auto rounded-xl border border-zinc-200 p-1">
+                {filtered.length === 0 && <li className="p-2 text-xs text-zinc-500">无匹配模型</li>}
+                {filtered.map((model) => (
+                  <li key={model}>
+                    <Button
+                      variant="ghost" size="lg" className="w-full justify-between!"
+                      aria-pressed={value === model}
+                      iconRight={value === model ? <Check /> : undefined}
+                      onClick={() => patchModel(target, { model })}
+                    >
+                      {model}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
 
   async function handleExportJson() {
     const json = await exportRecordsAsJson();
@@ -188,247 +283,69 @@ export function SettingsView({
     onNotify('success', '已清空全部本地账单');
   }
 
-  const isStandalone =
-    typeof window !== 'undefined' &&
-    (window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
-
   return (
     <div className="space-y-4 pb-8">
-      {/* Custom Model Provider Card */}
-      <section className="rounded-2xl border border-zinc-200/80 bg-white p-5">
-        <div className="mb-3.5 flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold text-zinc-900">模型接口配置</h2>
-          {currentProvider.consoleUrl && (
-            <a
-              href={currentProvider.consoleUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
-            >
-              控制台
-              <ExternalLink size={12} />
-            </a>
-          )}
+      <section aria-label="语音输入" className="space-y-3.5 rounded-2xl border border-zinc-200/80 bg-white p-5">
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="voice-mode" className="text-[15px] font-semibold text-zinc-900">语音输入</label>
+          <Select
+            id="voice-mode"
+            aria-label="语音输入"
+            size="lg"
+            className="w-36"
+            value={voice.mode}
+            options={[
+              { value: 'browser', label: '浏览器识别' },
+              { value: 'model', label: '语音模型' },
+            ]}
+            onChange={(mode) => onChangeVoice({ ...voice, mode: mode as VoiceSettings['mode'] })}
+          />
         </div>
+        {voice.mode === 'model' && renderModelFields('voice')}
+      </section>
 
-        {/* Dynamic Provider Pills + Add Custom */}
+      <section aria-label="记账模型" className="rounded-2xl border border-zinc-200/80 bg-white p-5">
+        <h2 className="mb-3.5 text-[15px] font-semibold text-zinc-900">记账模型</h2>
+
         <div className="flex flex-wrap items-center gap-2">
-          {settings.providers.map((p) => {
-            const selected = p.id === currentProvider.id;
-            const ready = Boolean(p.baseUrl.trim() && p.apiKey.trim() && p.model.trim());
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => selectProvider(p.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors ${
-                  selected
-                    ? 'border-zinc-900 bg-zinc-900 text-white'
-                    : 'border-zinc-200 bg-[#FAFAFA] text-zinc-700 hover:border-zinc-300 hover:text-zinc-900'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    ready
-                      ? selected
-                        ? 'bg-emerald-400'
-                        : 'bg-emerald-600'
-                      : selected
-                        ? 'bg-zinc-500'
-                        : 'bg-zinc-300'
-                  }`}
-                />
-                <span className="max-w-[110px] truncate">{p.name}</span>
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={handleAddProvider}
-            className="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-300 px-3 py-1.5 text-[12px] font-medium text-zinc-500 transition-colors hover:border-zinc-500 hover:text-zinc-900"
-          >
-            <Plus size={13} />
-            新增
-          </button>
+          {settings.providers.map((provider) => (
+            <Button
+              key={provider.id}
+              variant={provider.id === currentProvider.id ? 'primary' : 'secondary'}
+              aria-pressed={provider.id === currentProvider.id}
+              onClick={() => selectProvider(provider.id)}
+            >
+              <span className="max-w-[110px] truncate">{provider.name}</span>
+            </Button>
+          ))}
+          <Button variant="ghost" icon={<Plus />} onClick={handleAddProvider}>新增</Button>
         </div>
 
-        <div className="mt-4 space-y-3.5">
-          {/* Provider Name + Delete */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label htmlFor="provider-name-input" className="text-[12px] font-medium text-zinc-500">
-                名称
-              </label>
-              {settings.providers.length > 1 && (
-                <button
-                  type="button"
-                  onClick={handleDeleteProvider}
-                  className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-red-600"
-                >
-                  <Trash2 size={12} />
-                  移除
-                </button>
-              )}
-            </div>
-            <input
-              id="provider-name-input"
-              type="text"
+        <div key={currentProvider.id} className="mt-4 space-y-3.5">
+          <div className="flex items-end gap-2">
+            <TextField
+              id="provider-name-input" label="名称" size="lg" className="min-w-0 flex-1"
               value={currentProvider.name}
               onChange={(e) => patchCurrentProvider({ name: e.target.value })}
-              placeholder="例如：DeepSeek / OpenRouter"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-2 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:bg-white focus:outline-none"
             />
-          </div>
-
-          {/* Base URL (always visible) */}
-          <div>
-            <label htmlFor="base-url-input" className="mb-1.5 block text-[12px] font-medium text-zinc-500">
-              Base URL
-            </label>
-            <input
-              id="base-url-input"
-              type="text"
-              value={currentProvider.baseUrl}
-              onChange={(e) => patchCurrentProvider({ baseUrl: e.target.value })}
-              placeholder="https://api.openai.com/v1"
-              spellCheck={false}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-2 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          {/* API Key */}
-          <div>
-            <label htmlFor="api-key-input" className="mb-1.5 block text-[12px] font-medium text-zinc-500">
-              API Key
-            </label>
-            <div className="relative">
-              <input
-                id="api-key-input"
-                type={showKey ? 'text' : 'password'}
-                value={currentProvider.apiKey}
-                onChange={(e) => patchCurrentProvider({ apiKey: e.target.value })}
-                placeholder="sk-... / ak-... / AIza..."
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] py-2 pl-3.5 pr-10 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:bg-white focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                aria-label={showKey ? '隐藏密钥' : '显示密钥'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700"
+            {settings.providers.length > 1 && (
+              <Button
+                size="lg" variant="ghost" icon={<Trash2 />}
+                className="[--h:36px]! pointer-coarse:[--h:40px]!"
+                onClick={handleDeleteProvider}
               >
-                {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-          </div>
-
-          {/* Model ID + Fetch Model List */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label htmlFor="model-input" className="text-[12px] font-medium text-zinc-500">
-                Model ID
-              </label>
-              {fetchedModels.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowModelList((v) => !v)}
-                  className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900"
-                >
-                  {showModelList ? '收起列表' : `已拉取 ${fetchedModels.length} 个`}
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                id="model-input"
-                type="text"
-                value={currentProvider.model}
-                onChange={(e) => patchCurrentProvider({ model: e.target.value })}
-                placeholder="输入或右侧拉取模型 ID"
-                spellCheck={false}
-                className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-[#FAFAFA] px-3.5 py-2 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:bg-white focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleFetchModels}
-                disabled={fetchingModels}
-                className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-[12px] font-medium text-zinc-700 transition-colors hover:border-zinc-400 hover:text-zinc-900 disabled:opacity-50"
-              >
-                <RefreshCw size={13} className={fetchingModels ? 'animate-spin' : ''} />
-                拉取模型
-              </button>
-            </div>
-
-            {showModelList && fetchedModels.length > 0 && (
-              <div className="mt-2 overflow-hidden rounded-xl border border-zinc-200 bg-[#FAFAFA]">
-                {fetchedModels.length > 6 && (
-                  <div className="flex items-center gap-2 border-b border-zinc-200/80 bg-white px-3 py-1.5">
-                    <Search size={13} className="shrink-0 text-zinc-400" />
-                    <input
-                      type="text"
-                      value={modelFilter}
-                      onChange={(e) => setModelFilter(e.target.value)}
-                      placeholder="筛选模型…"
-                      aria-label="筛选模型"
-                      className="w-full bg-transparent text-[12px] text-zinc-800 placeholder:text-zinc-400 focus:outline-none"
-                    />
-                  </div>
-                )}
-                <ul className="max-h-[176px] divide-y divide-zinc-100 overflow-y-auto bg-white">
-                  {filteredModels.length === 0 ? (
-                    <li className="px-3 py-2.5 text-[12px] text-zinc-400">无匹配模型</li>
-                  ) : (
-                    filteredModels.map((m) => {
-                      const active = currentProvider.model === m;
-                      return (
-                        <li key={m}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              patchCurrentProvider({ model: m });
-                              setShowModelList(false);
-                            }}
-                            className={`flex w-full items-center justify-between px-3 py-2 text-left text-[12px] transition-colors hover:bg-zinc-50 ${
-                              active ? 'bg-zinc-50 font-semibold text-zinc-900' : 'text-zinc-700'
-                            }`}
-                          >
-                            <span className="truncate">{m}</span>
-                            {active && <Check size={13} className="shrink-0 text-zinc-900" />}
-                          </button>
-                        </li>
-                      );
-                    })
-                  )}
-                </ul>
-              </div>
+                移除
+              </Button>
             )}
           </div>
-
-          {/* Thinking toggle + Test Connection */}
+          {renderModelFields('bill')}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-zinc-600">
-              <input
-                type="checkbox"
-                checked={Boolean(currentProvider.disableThinking)}
-                onChange={(e) => patchCurrentProvider({ disableThinking: e.target.checked })}
-                className="h-3.5 w-3.5 rounded border-zinc-300 accent-zinc-900"
-              />
-              关闭思考模式（提速）
-            </label>
-
-            <button
-              type="button"
-              onClick={handleTestConnection}
-              disabled={testing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-[12px] font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-60"
-            >
-              {testing ? <Loader2 size={13} className="animate-spin" /> : <PlugZap size={13} />}
-              测试连接
-            </button>
+            <Checkbox
+              label="关闭思考模式"
+              checked={Boolean(currentProvider.disableThinking)}
+              onChange={(e) => patchCurrentProvider({ disableThinking: e.target.checked })}
+            />
+            <Button icon={<PlugZap />} loading={testing} onClick={handleTestConnection}>测试连接</Button>
           </div>
 
           {testResult && (
@@ -469,72 +386,65 @@ export function SettingsView({
         />
 
         <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="lg"
+            icon={<Download />}
+            disabled={recordCount === 0}
+            className="w-full [--h:36px]! pointer-coarse:[--h:40px]!"
             onClick={handleExportJson}
-            disabled={recordCount === 0}
-            className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200/90 bg-[#FAFAFA] px-3 py-2.5 text-[13px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-45"
           >
-            <Download size={14} className="text-zinc-600" />
             导出 JSON
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
+          <Button
+            variant="secondary"
+            size="lg"
+            icon={<FileSpreadsheet />}
             disabled={recordCount === 0}
-            className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200/90 bg-[#FAFAFA] px-3 py-2.5 text-[13px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-45"
+            className="w-full [--h:36px]! pointer-coarse:[--h:40px]!"
+            onClick={handleExportCsv}
           >
-            <FileSpreadsheet size={14} className="text-zinc-600" />
             导出 CSV
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="lg"
+            icon={<Upload />}
+            className="w-full [--h:36px]! pointer-coarse:[--h:40px]!"
             onClick={() => handleOpenImport('merge')}
-            className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200/90 bg-[#FAFAFA] px-3 py-2.5 text-[13px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100"
           >
-            <Upload size={14} className="text-zinc-600" />
             合并导入 JSON
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="lg"
+            icon={<Upload />}
+            className="w-full [--h:36px]! pointer-coarse:[--h:40px]!"
             onClick={() => handleOpenImport('replace')}
-            className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200/90 bg-[#FAFAFA] px-3 py-2.5 text-[13px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100"
           >
-            <Upload size={14} className="text-zinc-600" />
             覆盖导入 JSON
-          </button>
+          </Button>
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-          <button
-            type="button"
-            onClick={onSeedDemo}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-          >
-            <FilePlus2 size={14} />
+          <Button variant="ghost" size="lg" icon={<FilePlus2 />} onClick={onSeedDemo}>
             加载多月示例
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            onClick={() => setConfirmClear(true)}
+          <Button
+            variant="destructive"
+            size="lg"
+            icon={<Trash2 />}
             disabled={recordCount === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-40"
+            onClick={() => setConfirmClear(true)}
           >
-            <Trash2 size={14} />
             清空全部
-          </button>
+          </Button>
         </div>
       </section>
-
-      {!isStandalone && (
-        <p className="px-1 text-[12px] leading-relaxed text-zinc-400">
-          添加到手机主屏幕作为 PWA 使用，可避免 iPhone Safari 长期未打开自动清理本地 IndexedDB。
-        </p>
-      )}
 
       {/* Clear Confirmation Modal */}
       {confirmClear && (
@@ -554,20 +464,22 @@ export function SettingsView({
               将永久删除本机 IndexedDB 中的 {recordCount} 条记录，建议先导出 JSON 备份。
             </p>
             <div className="mt-5 flex gap-2.5">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="lg"
+                className="flex-1 [--h:38px]! pointer-coarse:[--h:42px]!"
                 onClick={() => setConfirmClear(false)}
-                className="h-10 flex-1 rounded-xl bg-zinc-100 text-[13px] font-medium text-zinc-700 hover:bg-zinc-200"
               >
                 取消
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="destructive"
+                size="lg"
+                className="flex-1 [--h:38px]! pointer-coarse:[--h:42px]!"
                 onClick={handleClearAll}
-                className="h-10 flex-1 rounded-xl bg-red-600 text-[13px] font-semibold text-white hover:bg-red-700"
               >
                 确认清空
-              </button>
+              </Button>
             </div>
           </div>
         </div>

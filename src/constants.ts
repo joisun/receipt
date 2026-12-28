@@ -86,6 +86,8 @@ export const CATEGORY_LABEL_TO_ID: Record<string, CategoryId> = {
   其他收入: 'other_income',
 };
 
+export const GEMINI_API_ROOT = 'https://generativelanguage.googleapis.com/';
+
 export const INITIAL_PROVIDERS: ModelProvider[] = [
   {
     id: 'xfyun',
@@ -95,17 +97,15 @@ export const INITIAL_PROVIDERS: ModelProvider[] = [
     model: 'spark-x2.6-1.7b',
     disableThinking: true,
     useJsonResponseFormat: false,
-    consoleUrl: 'https://maas.xfyun.cn/modelSquare',
   },
   {
     id: 'gemini',
     name: 'Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    baseUrl: `${GEMINI_API_ROOT}v1beta/openai`,
     apiKey: import.meta.env.VITE_GEMINI_API_KEY ?? '',
     model: 'gemini-2.5-flash-lite',
     disableThinking: false,
     useJsonResponseFormat: true,
-    consoleUrl: 'https://aistudio.google.com/app/api-keys',
   },
 ];
 

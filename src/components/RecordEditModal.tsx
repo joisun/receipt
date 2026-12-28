@@ -75,7 +75,7 @@ export function RecordEditModal({
         aria-modal="true"
         aria-label="编辑账单"
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full max-w-[456px] rounded-t-3xl bg-white px-5 pb-6 pt-5 shadow-xl sm:rounded-3xl"
+        className="animate-sheet-up max-h-[94dvh] overflow-y-auto overscroll-contain w-full max-w-[456px] rounded-t-3xl bg-white px-5 pb-6 pt-5 shadow-xl sm:rounded-3xl"
         style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -147,17 +147,19 @@ export function RecordEditModal({
           <div className="grid grid-cols-2 gap-2.5">
             <input
               type="date"
+              required
               value={date}
               onChange={(e) => setDate(e.target.value)}
               aria-label="日期"
-              className="tabular-nums rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[13px] text-zinc-800 focus:border-zinc-500 focus:bg-white focus:outline-none"
+              className="tabular-nums min-w-0 rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[13px] text-zinc-800 focus:border-zinc-500 focus:bg-white focus:outline-none"
             />
             <input
               type="time"
+              required
               value={time}
               onChange={(e) => setTime(e.target.value)}
               aria-label="时间"
-              className="tabular-nums rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[13px] text-zinc-800 focus:border-zinc-500 focus:bg-white focus:outline-none"
+              className="tabular-nums min-w-0 rounded-xl border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[13px] text-zinc-800 focus:border-zinc-500 focus:bg-white focus:outline-none"
             />
           </div>
 

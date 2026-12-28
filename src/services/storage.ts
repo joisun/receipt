@@ -1,8 +1,13 @@
-import { DEFAULT_LLM_SETTINGS, INITIAL_PROVIDERS } from '../constants';
-import type { LlmSettings, ModelProvider } from '../types';
+import { DEFAULT_LLM_SETTINGS, GEMINI_API_ROOT, INITIAL_PROVIDERS } from '../constants';
+import type { LlmSettings, ModelProvider, VoiceSettings } from '../types';
 
 const SETTINGS_KEY_V2 = 'bills_llm_settings_v2';
 const SETTINGS_KEY_V1 = 'bills_llm_settings_v1';
+
+function normalizeFetchedModels(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter((m): m is string => typeof m === 'string' && m.trim().length > 0);
+}
 
 function normalizeProvider(raw: Partial<ModelProvider>, idx: number): ModelProvider {
   return {
@@ -13,10 +18,7 @@ function normalizeProvider(raw: Partial<ModelProvider>, idx: number): ModelProvi
     model: typeof raw.model === 'string' ? raw.model.trim() : '',
     disableThinking: Boolean(raw.disableThinking),
     useJsonResponseFormat: Boolean(raw.useJsonResponseFormat),
-    consoleUrl: typeof raw.consoleUrl === 'string' ? raw.consoleUrl : undefined,
-    fetchedModels: Array.isArray(raw.fetchedModels)
-      ? raw.fetchedModels.filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
-      : undefined,
+    fetchedModels: normalizeFetchedModels(raw.fetchedModels),
   };
 }
 
@@ -121,4 +123,55 @@ export async function requestPersistentStorage(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+const VOICE_SETTINGS_KEY = 'bills_voice_settings';
+
+type LegacyVoiceSettings = Omit<VoiceSettings, 'model'> & { service: 'qwen' | 'gemini' };
+
+export function loadVoiceSettings(settings: LlmSettings): VoiceSettings {
+  let saved: (Partial<VoiceSettings> & { service?: 'qwen' | 'gemini' }) | null = null;
+  try {
+    const raw = localStorage.getItem(VOICE_SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        saved = parsed as Partial<VoiceSettings> & { service?: 'qwen' | 'gemini' };
+      }
+    }
+  } catch {
+    saved = null;
+  }
+
+  if (saved && typeof saved.model === 'string') {
+    return {
+      mode: saved.mode === 'model' ? 'model' : 'browser',
+      baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl.trim() : '',
+      apiKey: typeof saved.apiKey === 'string' ? saved.apiKey.trim() : '',
+      model: saved.model.trim(),
+      fetchedModels: normalizeFetchedModels(saved.fetchedModels),
+    };
+  }
+
+  const legacy = saved as Partial<LegacyVoiceSettings> | null;
+  const active = getActiveProvider(settings);
+  const isGemini = (p: ModelProvider) => p.baseUrl.trim().startsWith(GEMINI_API_ROOT);
+  if (legacy ? legacy.service === 'gemini' : isGemini(active)) {
+    const gemini = isGemini(active) ? active : settings.providers.find(isGemini);
+    if (gemini) {
+      const { baseUrl, apiKey, model } = gemini;
+      return { mode: legacy?.mode === 'browser' ? 'browser' : 'model', baseUrl, apiKey, model };
+    }
+  }
+  const qwen = legacy?.service === 'qwen' ? legacy : null;
+  return {
+    mode: legacy?.mode === 'model' ? 'model' : 'browser',
+    baseUrl: typeof qwen?.baseUrl === 'string' ? qwen.baseUrl.trim() : '',
+    apiKey: typeof qwen?.apiKey === 'string' ? qwen.apiKey.trim() : '',
+    model: qwen?.baseUrl ? 'qwen3-asr-flash' : '',
+  };
+}
+
+export function saveVoiceSettings(settings: VoiceSettings) {
+  localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(settings));
 }

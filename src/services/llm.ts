@@ -1,6 +1,8 @@
-import { CATEGORY_LABEL_TO_ID, CATEGORY_MAP } from '../constants';
-import type { BillType, CategoryId, ModelProvider, ParsedBillDraft } from '../types';
+import { CATEGORY_LABEL_TO_ID, CATEGORY_MAP, GEMINI_API_ROOT } from '../constants';
+import type { BillType, CategoryId, ModelProvider, ParsedBillDraft, VoiceSettings } from '../types';
+import { blobToBase64, toMonoWav } from '../utils/audio';
 import { getCurrentTimeStr, getTodayDateStr } from '../utils/format';
+import { isAllowedVoiceHttpBase, resolveVoiceRoute, voiceCatalogBase } from '../utils/voice';
 
 export interface ParseResult {
   drafts: ParsedBillDraft[];
@@ -9,14 +11,20 @@ export interface ParseResult {
   model: string;
 }
 
-export function supportsDirectAudioInput(provider: ModelProvider): boolean {
-  return provider.baseUrl.toLowerCase().includes('generativelanguage.googleapis.com');
-}
-
 export interface ConnectionTestResult {
   ok: boolean;
   latencyMs: number;
   message: string;
+}
+
+export class TranscriptError extends Error {
+  readonly transcript: string;
+
+  constructor(message: string, transcript: string) {
+    super(message);
+    this.name = 'TranscriptError';
+    this.transcript = transcript;
+  }
 }
 
 function normalizeBaseRoot(baseUrl: string): string {
@@ -187,30 +195,110 @@ async function callChatCompletion(
     throw new Error('请先选择或填写模型 ID');
   }
 
-  const endpoint = buildCompletionsEndpoint(baseUrl);
-  const startedAt = performance.now();
+  return postCompletion(baseUrl, apiKey, buildRequestBody(provider, messages));
+}
 
-  let response: Response;
+function extractDashScopeText(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const output = (payload as { output?: Record<string, unknown> }).output;
+  if (!output) return undefined;
+
+  const sentence = output.sentence as { text?: unknown } | undefined;
+  if (typeof sentence?.text === 'string' && sentence.text.trim()) {
+    return sentence.text;
+  }
+  if (typeof output.text === 'string' && output.text.trim()) {
+    return output.text;
+  }
+  const choices = output.choices as Array<{
+    message?: { content?: string | Array<{ text?: string }> };
+  }> | undefined;
+  const content = choices?.[0]?.message?.content;
+  if (typeof content === 'string' && content.trim()) {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    const joined = content
+      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+      .join('')
+      .trim();
+    if (joined) return joined;
+  }
+  return undefined;
+}
+
+function audioFormatFromMime(mime: string): string {
+  const sub = mime.split('/')[1]?.split(';')[0]?.trim().toLowerCase();
+  return sub || 'webm';
+}
+
+async function safeFetch(input: string, init: RequestInit): Promise<Response> {
   try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(buildRequestBody(provider, messages)),
-    });
+    return await fetch(input, init);
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     throw new Error(`网络请求失败（可能跨域受限或地址不可达）：${rawMsg}`);
   }
+}
 
-  const latencyMs = Math.round(performance.now() - startedAt);
+export async function transcribeAudio(blob: Blob, settings: VoiceSettings): Promise<string> {
+  const base = normalizeBaseRoot(settings.baseUrl);
+  const model = settings.model.trim();
+  const apiKey = settings.apiKey.trim();
+  let text: string | undefined;
 
+  const { protocol } = resolveVoiceRoute(settings);
+  if (protocol === 'dashscope') {
+    // DashScope ASR uses the same workspace and key, but a different API path.
+    const root = base.replace(/\/compatible-mode\/v1$/, '');
+    const audio = blob.type === 'audio/mp4' ? await toMonoWav(blob) : blob;
+    const format = audioFormatFromMime(audio.type);
+    const data = `data:${audio.type || `audio/${format}`};base64,${await blobToBase64(audio)}`;
+    const response = await safeFetch(`${root}/api/v1/services/aigc/multimodal-generation/generation`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        input: { messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data } }] }] },
+        parameters: { format },
+      }),
+    });
+    await checkResponse(response);
+    text = extractDashScopeText(await response.json());
+  } else if (protocol === 'chat') {
+    const audio = blob.type === 'audio/mp4' ? await toMonoWav(blob) : blob;
+    const data = `data:${audio.type || 'audio/wav'};base64,${await blobToBase64(audio)}`;
+    const result = await postCompletion(base, apiKey, {
+      model,
+      messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data } }] }],
+      asr_options: { language: 'zh', enable_itn: true },
+      stream: false,
+    });
+    text = result.content;
+  } else if (protocol === 'transcriptions') {
+    const ext = audioFormatFromMime(blob.type);
+    const form = new FormData();
+    form.append('model', model);
+    form.append('file', blob, `voice.${ext}`);
+    const response = await safeFetch(`${base}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+    });
+    await checkResponse(response);
+    text = ((await response.json()) as { text?: string }).text;
+  } else {
+    throw new Error('当前地址与模型没有匹配的语音识别接口，请重新选择');
+  }
+  if (!text?.trim()) throw new Error('未听清，请重新录音');
+  return text.trim();
+}
+
+async function checkResponse(response: Response) {
   if (!response.ok) {
     let detail = '';
     try {
-      const errJson = (await response.json()) as {
+      const errJson = (await response.clone().json()) as {
         error?: { message?: string };
         message?: string;
       };
@@ -224,6 +312,24 @@ async function callChatCompletion(
     }
     throw new Error(`接口错误（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
   }
+}
+
+async function postCompletion(baseUrl: string, apiKey: string, body: Record<string, unknown>) {
+  const endpoint = buildCompletionsEndpoint(baseUrl);
+  const startedAt = performance.now();
+
+  const response = await safeFetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const latencyMs = Math.round(performance.now() - startedAt);
+
+  await checkResponse(response);
 
   const data = (await response.json()) as {
     choices?: Array<{ message?: { content?: string | null } }>;
@@ -236,9 +342,24 @@ async function callChatCompletion(
   return { content, latencyMs };
 }
 
+export async function fetchVoiceModels(voice: VoiceSettings, signal?: AbortSignal) {
+  const base = voiceCatalogBase(voice.baseUrl.trim());
+  if (base && !isAllowedVoiceHttpBase(base)) {
+    throw new Error('语音模型需要 HTTPS 地址（或本站代理/localhost）');
+  }
+  const models = await fetchProviderModels(base, voice.apiKey, signal);
+  return models.filter((model) => {
+    const route = resolveVoiceRoute({ ...voice, baseUrl: base, model });
+    if (route.protocol === 'unsupported') return false;
+    if (base === voice.baseUrl.trim()) return true;
+    return route.protocol === resolveVoiceRoute({ ...voice, model }).protocol;
+  });
+}
+
 export async function fetchProviderModels(
   baseUrl: string,
   apiKey: string,
+  signal?: AbortSignal,
 ): Promise<string[]> {
   const cleanUrl = baseUrl.trim();
   const cleanKey = apiKey.trim();
@@ -250,13 +371,18 @@ export async function fetchProviderModels(
   }
 
   const endpoint = buildModelsEndpoint(cleanUrl);
+  const useGoogleKeyHeader =
+    endpoint.startsWith(GEMINI_API_ROOT) && !endpoint.includes('/openai/');
+  const headers: Record<string, string> = useGoogleKeyHeader
+    ? { 'x-goog-api-key': cleanKey }
+    : { Authorization: `Bearer ${cleanKey}` };
+
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${cleanKey}`,
-      },
+      signal,
+      headers,
     });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
@@ -335,8 +461,9 @@ export async function parseBillTextWithLlm(
 }
 
 export async function parseBillAudioWithGemini(
-  audio: { base64: string; mimeType: string },
-  provider: ModelProvider,
+  audio: Blob,
+  provider: VoiceSettings,
+  options?: { transcribeOnly?: boolean },
 ): Promise<ParseResult> {
   const apiKey = provider.apiKey.trim();
   const model = provider.model.trim();
@@ -350,13 +477,16 @@ export async function parseBillAudioWithGemini(
   const now = new Date();
   const today = getTodayDateStr(now);
   const currentTime = getCurrentTimeStr(now);
-  const prompt = [
-    buildSystemPrompt(now),
-    '请直接听这段语音，先一字不差地转写用户说的话放到顶层字段 rawText，再把收支记录放到 items 数组。',
-    `严格输出 JSON：{"rawText":"用户原话转写","items":[{"type":"expense"|"income","amount":25,"category":"food","note":"午饭","date":"${today}","time":"${currentTime}"}]}`,
-  ].join('\n');
+  const prompt = options?.transcribeOnly
+    ? '请一字不差地转写这段中文语音，只返回纯 JSON：{"rawText":"用户原话转写","items":[]}'
+    : [
+        buildSystemPrompt(now),
+        '请直接听这段语音，先一字不差地转写用户说的话放到顶层字段 rawText，再把收支记录放到 items 数组。',
+        `严格输出 JSON：{"rawText":"用户原话转写","items":[{"type":"expense"|"income","amount":25,"category":"food","note":"午饭","date":"${today}","time":"${currentTime}"}]}`,
+      ].join('\n');
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const base = normalizeBaseRoot(provider.baseUrl).replace(/\/openai$/, '');
+  const endpoint = `${base}/models/${encodeURIComponent(model)}:generateContent`;
   const startedAt = performance.now();
 
   let response: Response;
@@ -374,8 +504,8 @@ export async function parseBillAudioWithGemini(
               { text: prompt },
               {
                 inline_data: {
-                  mime_type: audio.mimeType,
-                  data: audio.base64,
+                  mime_type: audio.type || 'audio/mp4',
+                  data: await blobToBase64(audio),
                 },
               },
             ],
@@ -396,7 +526,7 @@ export async function parseBillAudioWithGemini(
   if (!response.ok) {
     let detail = '';
     try {
-      const errJson = (await response.json()) as { error?: { message?: string } };
+      const errJson = (await response.clone().json()) as { error?: { message?: string } };
       detail = errJson.error?.message ?? '';
     } catch {
       detail = (await response.text()).slice(0, 140);
@@ -425,14 +555,29 @@ export async function parseBillAudioWithGemini(
     typeof (parsedJson as { rawText?: unknown }).rawText === 'string'
       ? (parsedJson as { rawText: string }).rawText.trim()
       : '';
+
+  if (options?.transcribeOnly) {
+    if (!rawTextCandidate) {
+      throw new Error('未听清语音内容，请重试');
+    }
+    return {
+      drafts: [],
+      rawText: rawTextCandidate,
+      latencyMs,
+      model,
+    };
+  }
+
   const rawText = rawTextCandidate || '语音记账';
   const drafts = normalizeDrafts(parsedJson, rawText, now);
   if (drafts.length === 0) {
-    throw new Error(
-      rawTextCandidate
-        ? `听到「${rawTextCandidate}」，但未识别到有效金额`
-        : '未听清消费金额，请靠近麦克风重试',
-    );
+    if (rawTextCandidate) {
+      throw new TranscriptError(
+        `听到「${rawTextCandidate}」，未识别到金额，请补充后发送`,
+        rawTextCandidate,
+      );
+    }
+    throw new Error('未听清消费金额，请靠近麦克风重试');
   }
 
   return {

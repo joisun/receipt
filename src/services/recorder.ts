@@ -1,6 +1,5 @@
 export interface RecordedAudio {
-  base64: string;
-  mimeType: string;
+  blob: Blob;
   durationMs: number;
 }
 
@@ -18,32 +17,15 @@ function pickAudioMimeType(): string {
     return '';
   }
   const candidates = [
-    'audio/mp4',
     'audio/webm;codecs=opus',
     'audio/webm',
+    'audio/mp4',
     'audio/ogg;codecs=opus',
   ];
   for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) return mime;
   }
   return '';
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const commaIdx = result.indexOf(',');
-      if (commaIdx === -1) {
-        reject(new Error('音频编码失败'));
-        return;
-      }
-      resolve(result.slice(commaIdx + 1));
-    };
-    reader.onerror = () => reject(new Error('读取录音数据失败'));
-    reader.readAsDataURL(blob);
-  });
 }
 
 export interface AudioRecorderHandle {
@@ -63,28 +45,32 @@ export async function startAudioRecording(): Promise<AudioRecorderHandle> {
     throw new Error('未获得麦克风权限，请在浏览器设置中允许使用麦克风');
   }
 
-  const preferredMime = pickAudioMimeType();
-  const recorder = preferredMime
-    ? new MediaRecorder(stream, { mimeType: preferredMime })
-    : new MediaRecorder(stream);
-
   const chunks: Blob[] = [];
   const startedAt = Date.now();
   let cancelled = false;
 
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) {
-      chunks.push(e.data);
-    }
-  };
+  const preferredMime = pickAudioMimeType();
+  let recorder: MediaRecorder;
+  try {
+    recorder = preferredMime
+      ? new MediaRecorder(stream, { mimeType: preferredMime })
+      : new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) {
+        chunks.push(e.data);
+      }
+    };
+    recorder.start();
+  } catch {
+    cleanupStream();
+    throw new Error('无法启动录音，请检查麦克风或切换浏览器识别');
+  }
 
   function cleanupStream() {
     for (const track of stream.getTracks()) {
       track.stop();
     }
   }
-
-  recorder.start();
 
   return {
     cancel: () => {
@@ -107,7 +93,7 @@ export async function startAudioRecording(): Promise<AudioRecorderHandle> {
           reject(new Error('录音过程出错，请重试'));
         };
 
-        recorder.onstop = async () => {
+        recorder.onstop = () => {
           cleanupStream();
           if (cancelled) {
             reject(new Error('已取消录音'));
@@ -115,19 +101,12 @@ export async function startAudioRecording(): Promise<AudioRecorderHandle> {
           }
           const durationMs = Date.now() - startedAt;
           if (durationMs < 350 || chunks.length === 0) {
-            reject(new Error('录音时间太短，请说完一句话后再点完成'));
+            reject(new Error('录音时间太短，请按住说完再松开'));
             return;
           }
           const rawMime = recorder.mimeType || preferredMime || 'audio/mp4';
-          // Strip codec suffix (e.g. "audio/webm;codecs=opus" -> "audio/webm") for Gemini API
-          const cleanMime = rawMime.split(';')[0].trim() || 'audio/mp4';
-          const blob = new Blob(chunks, { type: rawMime });
-          try {
-            const base64 = await blobToBase64(blob);
-            resolve({ base64, mimeType: cleanMime, durationMs });
-          } catch (err) {
-            reject(err);
-          }
+          const blob = new Blob(chunks, { type: rawMime.split(';')[0].trim() });
+          resolve({ blob, durationMs });
         };
 
         recorder.stop();

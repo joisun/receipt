@@ -13,7 +13,11 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   </head>
   <body class="bg-[#F7F7F8] text-[#111827] antialiased selection:bg-zinc-900/10 selection:text-zinc-900">
-    <div id="root"></div>
+    <div id="root">
+      <div role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#F7F7F8">
+        <img src="/favicon.svg" width="56" height="56" alt="正在打开轻记" />
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

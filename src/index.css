@@ -37,8 +37,8 @@
 }
 
 .scroll-fade-x {
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
-  mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
 }
 
 @keyframes voiceWave {
@@ -77,4 +77,38 @@
 
 .animate-sheet-up {
   animation: sheetSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(5px); }
+}
+
+@keyframes toast {
+  0%, 100% { opacity: 0; transform: translateY(-6px); }
+  6%, 94% { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  main, .reveal {
+    animation: reveal 180ms ease-out;
+  }
+
+  nav button svg {
+    transition: transform 180ms ease-out;
+  }
+
+  nav [aria-current] svg {
+    transform: translateY(-2px);
+  }
+
+  .toast-message {
+    animation: toast ease-in-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BillRecord, BillType, CategoryId } from '../types';
 import {
   buildMonthlyAnalytics,
@@ -7,13 +7,14 @@ import {
   type CategoryBreakdownItem,
 } from '../utils/analytics';
 import {
-  formatMoney,
+  formatMoney, moneyTickerProps,
   formatMonthLabel,
   formatShortMonthLabel,
   getCurrentMonthKey,
   getMonthKey,
   shiftMonthKey,
 } from '../utils/format';
+import { NumberTicker } from './ui/number-ticker';
 import { CategoryIcon } from './CategoryIcon';
 
 interface AnalyticsViewProps {
@@ -101,13 +102,14 @@ function CategoryDonutChart({
       <button
         type="button"
         onClick={() => onSelectCategory(null)}
-        className="absolute inset-0 flex flex-col items-center justify-center rounded-full px-5 text-center"
+        className="absolute inset-[33px] flex flex-col items-center justify-center rounded-full text-center"
       >
         <span className="text-[11px] font-medium text-zinc-400">
           {activeItem ? activeItem.label : activeType === 'expense' ? '总支出' : '总收入'}
         </span>
-        <span className="tabular-nums mt-0.5 text-[18px] font-bold tracking-tight text-zinc-900">
-          ¥{formatMoney(activeItem ? activeItem.amount : total)}
+        <span className="tabular-nums mt-0.5 inline-flex items-center text-[18px] font-bold leading-[1.15] tracking-tight text-zinc-900">
+          <span>¥</span>
+          <NumberTicker {...moneyTickerProps} value={activeItem ? activeItem.amount : total} />
         </span>
         {activeItem && (
           <span className="tabular-nums mt-0.5 text-[11px] font-semibold text-zinc-500">
@@ -128,7 +130,7 @@ export function AnalyticsView({
   const availableMonths = useMemo(() => getAvailableMonths(records), [records]);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [activeType, setActiveType] = useState<BillType>('expense');
-  const [selectedCategory, setSelectedCategory] = useState<CategoryId | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryId | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
   const analytics = useMemo(
@@ -136,10 +138,26 @@ export function AnalyticsView({
     [records, selectedMonth, activeType],
   );
 
+  const selectedCategory = analytics.breakdown.some((item) => item.category === categoryFilter)
+    ? categoryFilter
+    : null;
+  const monthButton = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const button = monthButton.current;
+    const strip = button?.parentElement;
+    if (!button || !strip) return;
+    strip.scrollTo({ left: button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2 });
+  }, [selectedMonth]);
+
   const monthChips = useMemo(() => {
     const set = new Set<string>(availableMonths);
     set.add(selectedMonth);
-    for (let i = 0; i < 6; i += 1) {
+    const [year, month] = currentMonth.split('-').map(Number);
+    const [selectedYear, selectedNum] = selectedMonth.split('-').map(Number);
+    const monthsBack = Math.max(0, (year - selectedYear) * 12 + month - selectedNum);
+    const span = Math.min(Math.max(6, monthsBack + 1), 12);
+    for (let i = 0; i < span; i += 1) {
       set.add(shiftMonthKey(currentMonth, -i));
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
@@ -190,14 +208,16 @@ export function AnalyticsView({
   }, [analytics.sixMonthTrend, activeType]);
 
   function handleSwitchMonth(nextMonth: string) {
+    if (nextMonth === selectedMonth) return;
     setSelectedMonth(nextMonth);
-    setSelectedCategory(null);
+    setCategoryFilter(null);
     setSelectedDay(null);
   }
 
   function handleSwitchType(nextType: BillType) {
+    if (nextType === activeType) return;
     setActiveType(nextType);
-    setSelectedCategory(null);
+    setCategoryFilter(null);
     setSelectedDay(null);
   }
 
@@ -216,18 +236,20 @@ export function AnalyticsView({
           <ChevronLeft size={15} />
         </button>
 
-        <div className="no-scrollbar scroll-fade-x flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5 pr-4">
+        <div className="no-scrollbar scroll-fade-x relative motion-safe:scroll-smooth flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5 pr-4">
           {monthChips.map((mk) => {
             const active = mk === selectedMonth;
             const isCurrentYear = mk.slice(0, 4) === currentMonth.slice(0, 4);
             return (
               <button
                 key={mk}
+                ref={active ? monthButton : null}
+                aria-pressed={active}
                 type="button"
                 onClick={() => handleSwitchMonth(mk)}
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
                   active
-                    ? 'bg-zinc-900 text-white'
+                    ? 'border border-zinc-900 bg-zinc-900 text-white'
                     : 'border border-zinc-200/80 bg-white text-zinc-600 hover:text-zinc-900'
                 }`}
               >
@@ -272,14 +294,14 @@ export function AnalyticsView({
           </div>
         </div>
 
-        <div className="mt-3 flex items-baseline gap-1">
-          <span className="text-[19px] font-semibold text-zinc-400">¥</span>
+        <div className="mt-3 flex items-end gap-1">
+          <span className="pb-[4px] text-[19px] font-semibold leading-none text-zinc-400">¥</span>
           <span
-            className={`tabular-nums text-[34px] font-bold leading-none tracking-tight ${
+            className={`tabular-nums inline-flex items-center text-[34px] font-bold leading-[1.15] tracking-tight ${
               activeType === 'income' ? 'text-[#15803D]' : 'text-zinc-900'
             }`}
           >
-            {formatMoney(activeTotal)}
+            <NumberTicker {...moneyTickerProps} value={activeTotal} />
           </span>
         </div>
 
@@ -302,18 +324,20 @@ export function AnalyticsView({
             <p className="text-[11px] text-zinc-500">
               {activeType === 'expense' ? '本月收入' : '本月支出'}
             </p>
-            <p className="tabular-nums mt-0.5 text-[15px] font-semibold text-zinc-900">
-              ¥{formatMoney(activeType === 'expense' ? analytics.incomeTotal : analytics.expenseTotal)}
+            <p className="tabular-nums mt-0.5 inline-flex items-center text-[15px] font-semibold leading-[1.15] text-zinc-900">
+              <span>¥</span>
+              <NumberTicker {...moneyTickerProps} value={activeType === 'expense' ? analytics.incomeTotal : analytics.expenseTotal} />
             </p>
           </div>
           <div className="rounded-xl bg-[#F7F7F8] px-3.5 py-2.5">
             <p className="text-[11px] text-zinc-500">本月结余</p>
             <p
-              className={`tabular-nums mt-0.5 text-[15px] font-semibold ${
+              className={`tabular-nums mt-0.5 inline-flex items-center text-[15px] font-semibold leading-[1.15] ${
                 analytics.balance >= 0 ? 'text-[#15803D]' : 'text-zinc-900'
               }`}
             >
-              {analytics.balance >= 0 ? '+' : '-'}¥{formatMoney(Math.abs(analytics.balance))}
+              <span>{analytics.balance >= 0 ? '+¥' : '-¥'}</span>
+              <NumberTicker {...moneyTickerProps} value={Math.abs(analytics.balance)} />
             </p>
           </div>
         </div>
@@ -345,7 +369,7 @@ export function AnalyticsView({
               {selectedCategory && (
                 <button
                   type="button"
-                  onClick={() => setSelectedCategory(null)}
+                  onClick={() => setCategoryFilter(null)}
                   className="text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
                 >
                   查看全部
@@ -358,7 +382,7 @@ export function AnalyticsView({
               total={activeTotal}
               activeType={activeType}
               selectedCategory={selectedCategory}
-              onSelectCategory={setSelectedCategory}
+              onSelectCategory={setCategoryFilter}
             />
 
             <ul className="mt-4 space-y-2">
@@ -369,7 +393,7 @@ export function AnalyticsView({
                   <li key={item.category}>
                     <button
                       type="button"
-                      onClick={() => setSelectedCategory(isSelected ? null : item.category)}
+                      onClick={() => setCategoryFilter(isSelected ? null : item.category)}
                       className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors ${
                         isSelected ? 'bg-[#F7F7F8]' : 'hover:bg-zinc-50'
                       }`}
@@ -405,7 +429,7 @@ export function AnalyticsView({
                     </button>
 
                     {isSelected && drilldownRecords.length > 0 && (
-                      <div className="mt-1.5 ml-11 space-y-1 border-l border-zinc-200 pl-3">
+                      <div className="reveal mt-1.5 ml-11 space-y-1 border-l border-zinc-200 pl-3">
                         {drilldownRecords.map((rec) => (
                           <button
                             key={rec.id}
@@ -513,7 +537,7 @@ export function AnalyticsView({
                       <span
                         className={`tabular-nums flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
                           idx === 0
-                            ? 'bg-zinc-900 text-white'
+                            ? 'border border-zinc-900 bg-zinc-900 text-white'
                             : 'bg-zinc-100 text-zinc-500'
                         }`}
                       >
